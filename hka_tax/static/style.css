@@ -145,3 +145,32 @@ input.auto, select.auto { background: var(--akzent-hell); border-color: #b9dccf;
   .felder { grid-template-columns: 1fr 1fr; }
   .tabelle-scroll { overflow-x: auto; }
 }
+
+/* Umsatzsteuervoranmeldung */
+h2 { font-size: 17px; margin: 0 0 10px; }
+.zeitraum-wahl { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; margin-bottom: 20px; }
+.zeitraum-wahl > div { min-width: 150px; }
+.zeitraum-wahl .umschalter label { padding: 8px 14px; }
+.zahl.zahllast { color: var(--rot); }
+.zahl.erstattung { color: var(--akzent); }
+.hinweis.gross { font-size: 14px; padding: 10px 14px; margin: 0 0 10px; }
+ol.schritte { margin: 0 0 16px; padding-left: 20px; }
+ol.schritte li { margin-bottom: 4px; }
+table.ustva { min-width: 600px; }
+table.ustva tr.abschnitt td { background: var(--bg); font-weight: 600; font-size: 13px; color: var(--leise); }
+table.ustva tr.summe td { font-weight: 700; font-size: 16px; border-top: 2px solid var(--text); }
+.kz {
+  display: inline-block; min-width: 34px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--linie); border-radius: 6px; padding: 1px 6px; background: #fff;
+}
+td.eintragen, span.eintragen { font-weight: 700; color: var(--akzent); }
+.leise { color: var(--leise); }
+.klein, .klein-th { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+details { margin-top: 14px; }
+details summary { cursor: pointer; font-weight: 600; }
+.ausblick { margin: 8px 0 16px; border-style: dashed; }
+@media print {
+  header.kopf, .keindruck { display: none !important; }
+  main { padding: 0; }
+  .karte { border: 0; padding: 8px 0; }
+}
