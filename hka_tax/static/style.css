@@ -150,6 +150,7 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .hinweis.gross { font-size: 14px; padding: 10px 14px; margin: 0 0 10px; }
 ol.schritte { margin: 0 0 16px; padding-left: 20px; }
 ol.schritte li { margin-bottom: 4px; }
+table.ustva { min-width: 600px; }
 table.ustva tr.abschnitt td { background: var(--bg); font-weight: 600; font-size: 13px; color: var(--leise); }
 table.ustva tr.summe td { font-weight: 700; font-size: 16px; border-top: 2px solid var(--text); }
 .kz {

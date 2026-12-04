@@ -172,6 +172,8 @@ def _formular() -> list[Kennzahl]:
         Kennzahl(VST, "61", "Vorsteuer aus innergemeinschaftlichen Erwerben", automatisch=False),
         Kennzahl(VST, "62", "Entstandene Einfuhrumsatzsteuer", automatisch=False),
         Kennzahl(VST, "67", "Vorsteuer aus Leistungen nach § 13b UStG (Reverse-Charge)", automatisch=False),
+        Kennzahl("Sondervorauszahlung", "39", "Abzug der Sondervorauszahlung bei Dauerfristverlängerung "
+                 "(nur in der Anmeldung für Dezember bzw. das IV. Quartal)", automatisch=False),
     ]
 
 
