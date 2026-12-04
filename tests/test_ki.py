@@ -50,7 +50,8 @@ def test_ohne_schluessel_bleibt_regelbasiert(app):
                                                           "application/pdf"))])
     assert "1 Beleg(e) ausgelesen" in r.text
     assert app.aufrufe == []
-    assert "wird nur auf deinem Rechner ausgelesen" in app.get("/belege/neu").text
+    seite = app.get("/belege/neu").text
+    assert "wird nur auf deinem Rechner ausgelesen" in seite and "KI" not in seite.split("<main>")[1]
 
 
 def test_einstellungen_speichern_und_schluessel_nie_anzeigen(app, tmp_path):

@@ -21,8 +21,8 @@
   </label>
   <noscript><button class="primaer" type="submit">Hochladen und auslesen</button></noscript>
 </form>
-<p class="nebenweg"><a href="/belege/neu?von_hand=1">Beleg ohne Datei von Hand erfassen</a> ·
-  {% if ki_einst.fuer_belege %}KI-Auslesen ist an ({{ ki_einst.modell_name.split(' (')[0] }}). <a href="/einstellungen">Einstellungen</a>{% else %}<a href="/einstellungen">KI-Auslesen einschalten</a> (genauer, auch für Fotos){% endif %}</p>
+<p class="nebenweg"><a href="/belege/neu?von_hand=1">Beleg ohne Datei von Hand erfassen</a>{% if ki_einst.fuer_belege %} ·
+  KI-Auslesen ist an ({{ ki_einst.modell_name.split(' (')[0] }}). <a href="/einstellungen">Einstellungen</a>{% endif %}</p>
 <script>
   (function () {
     const f = document.getElementById("hochladen"), i = document.getElementById("upload"), a = f.querySelector(".ablage");

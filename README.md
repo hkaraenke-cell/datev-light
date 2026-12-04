@@ -44,7 +44,7 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 
 ## KI-Auslesen mit Claude (optional)
 
-Unter **Allgemein › Einstellungen & KI** einen API-Schlüssel von Anthropic eintragen. Dann:
+Unter **Allgemein › Einstellungen** einen API-Schlüssel von Anthropic eintragen. Dann:
 
 - Belege (PDF und Fotos, auch Scans) werden von Claude gelesen: Lieferant, Datum, Rechnungsnr., Netto/Steuer je Steuersatz, USt-IdNr., Reverse-Charge, Eingangs- oder Ausgangsrechnung, bezahlt oder offen.
 - Claude schlägt das **SKR04-Konto mit Begründung** vor. Was du für einen Lieferanten schon einmal freigegeben hast, hat Vorrang; weicht die KI davon ab, steht das als Hinweis dabei.
