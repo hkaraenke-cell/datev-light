@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block titel %}Offene Posten · HKA Tax{% endblock %}
+{% block inhalt %}
+<h1>Offene Posten</h1>
+<p class="unter">Rechnungen, die noch nicht bezahlt sind. Stand {{ stichtag | datum }}. Bezahlt gilt eine Rechnung, sobald die passende Bankzahlung freigegeben ist.</p>
+
+<div class="raster">
+  <a class="karte" href="/opos?liste=debitoren" style="text-decoration:none;color:inherit">
+    <div class="etikett">Debitoren: Kunden schulden uns</div>
+    <div class="zahl">{{ listen.ausgang.summe | euro }}</div>
+    <div class="etikett">{{ listen.ausgang.posten | length }} Rechnung(en){% if listen.ausgang.ueberfaellig %}, davon <span class="minus-text">{{ listen.ausgang.ueberfaellig | euro }} überfällig</span>{% endif %}</div>
+  </a>
+  <a class="karte" href="/opos?liste=kreditoren" style="text-decoration:none;color:inherit">
+    <div class="etikett">Kreditoren: Wir schulden Lieferanten</div>
+    <div class="zahl">{{ listen.eingang.summe | euro }}</div>
+    <div class="etikett">{{ listen.eingang.posten | length }} Rechnung(en){% if listen.eingang.ueberfaellig %}, davon <span class="minus-text">{{ listen.eingang.ueberfaellig | euro }} überfällig</span>{% endif %}</div>
+  </a>
+</div>
+
+<div class="umschalter reiter keindruck">
+  <a href="/opos?liste=debitoren" class="{{ 'aktiv' if liste == 'debitoren' }}">Debitoren (Kunden)</a>
+  <a href="/opos?liste=kreditoren" class="{{ 'aktiv' if liste == 'kreditoren' }}">Kreditoren (Lieferanten)</a>
+</div>
+
+{% if not l.posten %}
+  <div class="karte leer">
+    {% if liste == 'debitoren' %}Keine offenen Kundenrechnungen. Alles bezahlt.{% else %}Keine offenen Lieferantenrechnungen. Alles bezahlt.{% endif %}
+  </div>
+{% else %}
+<div class="opos-raster">
+  <div class="karte tabelle-scroll">
+    <h2>{{ 'Offene Kundenrechnungen' if liste == 'debitoren' else 'Offene Lieferantenrechnungen' }}</h2>
+    <table class="opos">
+      <tr><th>{{ 'Kunde' if liste == 'debitoren' else 'Lieferant' }}</th><th>Rechnung</th><th>Datum</th><th class="zahl-z">Alter</th><th class="zahl-z">Betrag</th><th>Stand</th></tr>
+      {% for p in l.posten %}
+      <tr>
+        <td>{{ p.partner }}{% if p.beschreibung %}<span class="erklaerung">{{ p.beschreibung }}</span>{% endif %}</td>
+        <td>{% if p.datei %}<a href="/belege/datei/{{ p.datei }}" target="_blank">{{ p.belegnr }}</a>{% else %}{{ p.belegnr }}{% endif %}</td>
+        <td>{{ p.datum | datum }}</td>
+        <td class="zahl-z {{ 'minus' if p.ueberfaellig }}">{{ p.tage }} {{ "Tag" if p.tage == 1 else "Tage" }}</td>
+        <td class="zahl-z">{{ p.brutto_cent | euro }}</td>
+        <td>
+          {% if p.zahlung_wartet %}<span class="marke gruen">Zahlung gefunden, <a href="/pruefen">freigeben</a></span>
+          {% elif p.ueberfaellig %}<span class="marke rot">überfällig</span>
+          {% else %}<span class="marke">offen</span>{% endif %}
+          {% if p.buchung_status == 'offen' %}<span class="marke gelb">Rechnung noch nicht freigegeben</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      <tr class="summe"><td colspan="4">Summe</td><td class="zahl-z">{{ l.summe | euro }}</td><td></td></tr>
+    </table>
+  </div>
+  <div class="karte">
+    <h2>Nach {{ 'Kunden' if liste == 'debitoren' else 'Lieferanten' }}</h2>
+    <table class="mini">
+      {% for name, anzahl, summe in l.partner %}
+      <tr><td>{{ name }} <span class="leise">({{ anzahl }})</span></td><td class="zahl-z">{{ summe | euro }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<details>
+  <summary>Wie wird gerechnet?</summary>
+  <p class="etikett">Als offen gilt jeder Beleg mit Bezahlung „offen“, bis eine Bankzahlung ihn ausgleicht und diese Zahlung freigegeben ist.
+    Ein Fälligkeitsdatum wird noch nicht erfasst. Überfällig heißt deshalb (Annahme): älter als {{ ziel }} Tage ab Rechnungsdatum.
+    Teilzahlungen und Skonto werden noch nicht berücksichtigt.</p>
+</details>
+{% endblock %}

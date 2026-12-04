@@ -205,3 +205,19 @@ table.bwa td.minus { color: var(--rot); }
 table.bwa td.plus { color: var(--akzent); }
 table.bwa .erklaerung { display: block; font-size: 12px; font-weight: 400; color: var(--leise); }
 @media (max-width: 820px) { .bwa-kacheln { grid-template-columns: 1fr; } }
+
+/* Offene Posten */
+.reiter { margin-bottom: 16px; max-width: 460px; }
+.reiter a {
+  flex: 1; text-align: center; text-decoration: none; color: var(--text); font-weight: 500;
+  border: 1px solid var(--linie); border-radius: 8px; padding: 9px 12px; background: #fff;
+}
+.reiter a.aktiv { border-color: var(--akzent); background: var(--akzent-hell); color: var(--akzent); }
+.opos-raster { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+table.opos { min-width: 640px; }
+table.opos .erklaerung { display: block; font-size: 12px; color: var(--leise); }
+table.opos tr.summe td { font-weight: 700; border-top: 2px solid var(--text); border-bottom: 0; }
+table.opos td.minus, .minus-text { color: var(--rot); }
+table.opos .marke { margin: 2px 4px 2px 0; }
+.marke.rot { background: var(--rot-hell); border-color: transparent; color: var(--rot); }
+@media (max-width: 820px) { .opos-raster { grid-template-columns: 1fr; } }

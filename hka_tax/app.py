@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from . import bank
 from . import buchhaltung as bh
 from . import bwa
+from . import opos
 from . import ustva
 from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
 from .db import db_pfad, verbinden
@@ -343,6 +344,15 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         return seite(request, "ustva.html", va=ustva.berechnen(con, zr), zr=zr, aktiv="ustva",
                      jahre=list(range(heute.year - 3, heute.year + 1)), MONATE=ustva.MONATE,
                      QUARTALE=ustva.QUARTALE, **({"fehler": fehler} if fehler else {}))
+
+    # ---------- Offene Posten ----------
+    @app.get("/opos", response_class=HTMLResponse)
+    def opos_seite(request: Request, liste: str = "debitoren"):
+        liste = liste if liste in ("debitoren", "kreditoren") else "debitoren"
+        listen = opos.listen(con)
+        return seite(request, "opos.html", aktiv="opos", listen=listen, liste=liste,
+                     l=listen["ausgang" if liste == "debitoren" else "eingang"],
+                     ziel=opos.ZAHLUNGSZIEL_TAGE, stichtag=date.today().isoformat())
 
     # ---------- Konten ----------
     @app.get("/konten", response_class=HTMLResponse)
