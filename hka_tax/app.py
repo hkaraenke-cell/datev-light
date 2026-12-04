@@ -20,7 +20,7 @@ HIER = Path(__file__).parent
 
 
 def create_app(db_datei: Path | str | None = None) -> FastAPI:
-    app = FastAPI(title="DATEV Light")
+    app = FastAPI(title="HKA Tax")
     con = verbinden(Path(db_datei) if db_datei else None)
     beleg_ordner = (Path(db_datei) if db_datei and str(db_datei) != ":memory:" else db_pfad()).parent / "belege"
 

@@ -66,7 +66,7 @@ class Steuerschluessel:
     seite: str  # "soll" = Vorsteuer (auf dem Soll-Konto), "haben" = Umsatzsteuer (auf dem Haben-Konto)
 
 
-# Angelehnt an die DATEV-BU-Schlüssel.
+# Übliche Buchungsschlüssel (BU-Schlüssel) der Finanzbuchhaltung.
 STEUERSCHLUESSEL: dict[str, Steuerschluessel] = {
     "": Steuerschluessel("", "ohne Steuer", 0, "", ""),
     "9": Steuerschluessel("9", "19 % Vorsteuer", 19, "1406", "soll"),

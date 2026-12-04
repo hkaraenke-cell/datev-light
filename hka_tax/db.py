@@ -58,7 +58,12 @@ CREATE TABLE IF NOT EXISTS lernregeln (
 
 
 def db_pfad() -> Path:
-    return Path(os.environ.get("DATEV_LIGHT_DB", "daten/datev_light.db"))
+    if "HKA_TAX_DB" in os.environ:
+        return Path(os.environ["HKA_TAX_DB"])
+    neu, alt = Path("daten/hka_tax.db"), Path("daten/datev_light.db")
+    if alt.exists() and not neu.exists():
+        alt.rename(neu)  # Datenbank aus der Zeit vor der Umbenennung übernehmen
+    return neu
 
 
 def verbinden(pfad: Path | None = None) -> sqlite3.Connection:

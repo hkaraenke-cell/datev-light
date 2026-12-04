@@ -1,6 +1,6 @@
-# DATEV Light
+# HKA Tax
 
-Einfache Buchhaltung für eine GmbH (Kontenrahmen **SKR04**), ohne DATEV-Komplexität.
+Einfache Buchhaltung für eine GmbH (Kontenrahmen **SKR04**), einfach und übersichtlich.
 
 **Stand: erste Version.** Belege erfassen → Programm schlägt Buchungssatz vor → du prüfst und gibst frei → Buchung steht im Journal.
 
@@ -12,12 +12,12 @@ Voraussetzung: Python 3.11 oder neuer.
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m datev_light
+python -m hka_tax
 ```
 
 Der Browser öffnet sich auf http://127.0.0.1:8000. Auf der Übersicht gibt es „Beispielbelege laden“ zum Ausprobieren.
-Die Daten liegen in `daten/datev_light.db` (eine SQLite-Datei), hochgeladene Belege in `daten/belege/`.
-Für eine leere Testdatenbank: `DATEV_LIGHT_DB=daten/test.db python -m datev_light`.
+Die Daten liegen in `daten/hka_tax.db` (eine SQLite-Datei), hochgeladene Belege in `daten/belege/`.
+Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 
 ## Was die Version kann
 
@@ -32,8 +32,8 @@ Für eine leere Testdatenbank: `DATEV_LIGHT_DB=daten/test.db python -m datev_lig
 
 ## Annahmen (bitte prüfen)
 
-- Kontenrahmen ist ein **Auszug aus SKR04** (`datev_light/skr04.py`). Nummern mit der Steuerberatung abgleichen.
-- Steuerschlüssel angelehnt an DATEV: 9 = 19 % VSt, 8 = 7 % VSt, 3 = 19 % USt, 2 = 7 % USt.
+- Kontenrahmen ist ein **Auszug aus SKR04** (`hka_tax/skr04.py`). Nummern mit der Steuerberatung abgleichen.
+- Übliche Steuerschlüssel (BU-Schlüssel): 9 = 19 % VSt, 8 = 7 % VSt, 3 = 19 % USt, 2 = 7 % USt.
 - Ist-/Soll-Versteuerung, Reverse-Charge (§ 13b), innergemeinschaftliche Lieferungen und Bewirtungs-Aufteilung werden **noch nicht** automatisch gebucht, nur als Hinweis angezeigt.
 - Freigegebene Buchungen sind unveränderlich; Storno kommt in einer späteren Version.
 - Läuft lokal für eine Person, ohne Login.
@@ -42,11 +42,11 @@ Für eine leere Testdatenbank: `DATEV_LIGHT_DB=daten/test.db python -m datev_lig
 
 | Datei | Inhalt |
 |---|---|
-| `datev_light/skr04.py` | Konten und Steuerschlüssel |
-| `datev_light/vorschlag.py` | Regeln für Buchungsvorschläge |
-| `datev_light/buchhaltung.py` | Fachlogik: Belege, Freigabe, Journalzeilen, Kennzahlen |
-| `datev_light/db.py` | SQLite-Schema |
-| `datev_light/app.py` | Weboberfläche (FastAPI + Jinja) |
+| `hka_tax/skr04.py` | Konten und Steuerschlüssel |
+| `hka_tax/vorschlag.py` | Regeln für Buchungsvorschläge |
+| `hka_tax/buchhaltung.py` | Fachlogik: Belege, Freigabe, Journalzeilen, Kennzahlen |
+| `hka_tax/db.py` | SQLite-Schema |
+| `hka_tax/app.py` | Weboberfläche (FastAPI + Jinja) |
 
 Tests: `pip install -r requirements-dev.txt && pytest`
 

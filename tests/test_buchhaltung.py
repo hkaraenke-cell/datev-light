@@ -1,8 +1,8 @@
 import pytest
 
-from datev_light import buchhaltung as bh
-from datev_light.db import verbinden
-from datev_light.vorschlag import schlage_vor
+from hka_tax import buchhaltung as bh
+from hka_tax.db import verbinden
+from hka_tax.vorschlag import schlage_vor
 
 
 @pytest.fixture

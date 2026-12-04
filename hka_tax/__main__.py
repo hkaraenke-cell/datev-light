@@ -1,4 +1,4 @@
-"""Start: python -m datev_light  →  http://127.0.0.1:8000"""
+"""Start: python -m hka_tax  →  http://127.0.0.1:8000"""
 
 import os
 import threading
