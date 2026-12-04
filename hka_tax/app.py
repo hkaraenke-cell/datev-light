@@ -6,7 +6,7 @@ import os
 import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from . import bank
 from . import buchhaltung as bh
 from . import bwa
+from . import opos
 from . import ustva
 from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
 from .db import db_pfad, verbinden
@@ -60,7 +61,26 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
             bwa_monat = ""
         return seite(request, "uebersicht.html", k=bh.kennzahlen(con), aktiv="uebersicht",
                      b=bwa.berechnen(con, bwa_monat or None), bwa_monate=monate,
-                     anteil=bwa.anteil, monat_name=bwa.monat_name)
+                     anteil=bwa.anteil, monat_name=bwa.monat_name, fehlend=bank.fehlende_belege(con))
+
+    @app.post("/belege/{beleg_id}/datei")
+    async def beleg_datei_anhaengen(beleg_id: int, datei: UploadFile = File(...)):
+        try:
+            if not datei.filename:
+                raise bh.Fehler("Bitte eine Datei auswählen.")
+            bank.datei_anhaengen(con, beleg_id, await datei_ablegen(datei))
+        except bh.Fehler as e:
+            return weiter("/", fehler=str(e))
+        return RedirectResponse("/?meldung=Beleg+angeh%C3%A4ngt.#fehlende-belege", status_code=303)
+
+    @app.post("/belege/{beleg_id}/ohne-beleg")
+    def beleg_verzicht(beleg_id: int, grund: str = Form("")):
+        try:
+            bank.ohne_beleg(con, beleg_id, grund)
+        except bh.Fehler as e:
+            return weiter("/", fehler=str(e))
+        return RedirectResponse("/?meldung=Als+%E2%80%9Ekein+Beleg+n%C3%B6tig%E2%80%9C+vermerkt.#fehlende-belege",
+                                status_code=303)
 
     # ---------- Belege hochladen / erfassen ----------
     erlaubte_endungen = BILD_ENDUNGEN | {".pdf"}
@@ -349,16 +369,43 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
                                  headers={"Content-Disposition": "attachment; filename=beispiel-kontoauszug.csv"})
 
     # ---------- Journal ----------
+    def journal_filter(konto: str, von: str, bis: str, zeitraum: str) -> tuple[str, str, str]:
+        heute = date.today()
+        if zeitraum == "monat":
+            naechster = date(heute.year + heute.month // 12, heute.month % 12 + 1, 1)
+            von, bis = f"{heute:%Y-%m}-01", (naechster - timedelta(days=1)).isoformat()
+        elif zeitraum == "vormonat":
+            vm = bank.vormonat(heute)
+            von, bis = f"{vm}-01", (date(heute.year, heute.month, 1) - timedelta(days=1)).isoformat()
+        elif zeitraum == "jahr":
+            von, bis = f"{heute.year}-01-01", f"{heute.year}-12-31"
+        iso = re.compile(r"\d{4}-\d{2}-\d{2}")
+        von = von if iso.fullmatch(von) else ""
+        bis = bis if iso.fullmatch(bis) else ""
+        konto = konto if konto.isdigit() else ""
+        return konto, von, bis
+
     @app.get("/journal", response_class=HTMLResponse)
-    def journal(request: Request):
-        return seite(request, "journal.html", buchungen=bh.journal(con), aktiv="journal")
+    def journal(request: Request, konto: str = "", von: str = "", bis: str = "", zeitraum: str = ""):
+        konto, von, bis = journal_filter(konto, von, bis, zeitraum)
+        buchungen = bh.journal(con, konto, von, bis)
+        summe = None
+        if konto:
+            zeilen = [z for g in buchungen for z in g["zeilen"] if z["konto"] == konto]
+            soll, haben = sum(z["soll_cent"] for z in zeilen), sum(z["haben_cent"] for z in zeilen)
+            summe = dict(soll=soll, haben=haben, saldo=soll - haben)
+        from urllib.parse import urlencode
+        q = urlencode({k: v for k, v in dict(konto=konto, von=von, bis=bis).items() if v})
+        return seite(request, "journal.html", buchungen=buchungen, aktiv="journal", konto=konto, von=von, bis=bis,
+                     summe=summe, konten=bh.gebuchte_konten(con), csv_q=q, gefiltert=bool(q))
 
     @app.get("/journal.csv")
-    def journal_csv():
+    def journal_csv(konto: str = "", von: str = "", bis: str = "", zeitraum: str = ""):
+        konto, von, bis = journal_filter(konto, von, bis, zeitraum)
         puffer = io.StringIO()
         w = csv.writer(puffer, delimiter=";")
         w.writerow(["Buchungsnr", "Datum", "Belegnr", "Konto", "Kontoname", "Soll", "Haben", "Text"])
-        for g in reversed(bh.journal(con)):
+        for g in reversed(bh.journal(con, konto, von, bis)):
             for z in g["zeilen"]:
                 w.writerow([g["nr"], z["datum"], z["belegnr"], z["konto"], konto_name(z["konto"]),
                             f"{z['soll_cent']/100:.2f}".replace(".", ","),
@@ -411,6 +458,15 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
             except ki.KiFehler as err:
                 return weiter("/einstellungen", fehler=str(err))
         return weiter("/einstellungen", meldung="Einstellungen gespeichert.")
+
+    # ---------- Offene Posten ----------
+    @app.get("/opos", response_class=HTMLResponse)
+    def opos_seite(request: Request, liste: str = "debitoren"):
+        liste = liste if liste in ("debitoren", "kreditoren") else "debitoren"
+        listen = opos.listen(con)
+        return seite(request, "opos.html", aktiv="opos", listen=listen, liste=liste,
+                     l=listen["ausgang" if liste == "debitoren" else "eingang"],
+                     ziel=opos.ZAHLUNGSZIEL_TAGE, stichtag=date.today().isoformat())
 
     # ---------- Konten ----------
     @app.get("/konten", response_class=HTMLResponse)

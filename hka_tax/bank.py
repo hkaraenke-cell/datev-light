@@ -420,3 +420,41 @@ def letzte_umsaetze(con: sqlite3.Connection, anzahl: int = 200) -> list[dict]:
         (anzahl,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+# ---------- Fehlende Belege ----------
+
+def fehlende_belege(con: sqlite3.Connection) -> list[dict]:
+    """Bankumsätze, zu denen keine Rechnung/Quittung als Datei vorliegt.
+
+    Maßgeblich ist bei einem Ausgleich die ausgeglichene Rechnung, sonst der Beleg,
+    der zum Umsatz gehört. Abgelehnte Vorschläge und Belege mit Verzicht-Grund
+    zählen nicht.
+    """
+    rows = con.execute(
+        "SELECT u.id AS umsatz_id, u.datum, u.betrag_cent, u.name, u.zweck,"
+        "       COALESCE(v.ausgleich_beleg_id, u.beleg_id) AS beleg_id, v.status,"
+        "       z.belegnr AS ziel_nr, z.partner AS ziel_partner"
+        " FROM bankumsaetze u"
+        " LEFT JOIN vorschlaege v ON v.beleg_id = u.beleg_id"
+        " JOIN belege z ON z.id = COALESCE(v.ausgleich_beleg_id, u.beleg_id)"
+        " WHERE z.datei IS NULL AND z.ohne_beleg_grund IS NULL"
+        "   AND COALESCE(v.status, 'offen') <> 'abgelehnt'"
+        " ORDER BY u.datum DESC, u.id DESC"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def datei_anhaengen(con: sqlite3.Connection, beleg_id: int, datei: str) -> None:
+    if not con.execute("SELECT 1 FROM belege WHERE id=?", (beleg_id,)).fetchone():
+        raise bh.Fehler("Diesen Beleg gibt es nicht.")
+    con.execute("UPDATE belege SET datei=?, ohne_beleg_grund=NULL WHERE id=?", (datei, beleg_id))
+    con.commit()
+
+
+def ohne_beleg(con: sqlite3.Connection, beleg_id: int, grund: str) -> None:
+    grund = grund.strip()
+    if not grund:
+        raise bh.Fehler("Bitte kurz angeben, warum kein Beleg nötig ist.")
+    con.execute("UPDATE belege SET ohne_beleg_grund=? WHERE id=?", (grund[:200], beleg_id))
+    con.commit()

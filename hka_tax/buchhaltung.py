@@ -328,15 +328,31 @@ def offene_vorschlaege(con: sqlite3.Connection) -> list[dict]:
     return ergebnis
 
 
-def journal(con: sqlite3.Connection) -> list[dict]:
-    """Buchungen gruppiert nach Buchungsnummer, neueste zuerst."""
-    rows = con.execute("SELECT * FROM buchungen ORDER BY buchungsnr DESC, id").fetchall()
+def journal(con: sqlite3.Connection, konto: str = "", von: str = "", bis: str = "") -> list[dict]:
+    """Buchungen gruppiert nach Buchungsnummer, neueste zuerst.
+
+    Filter: konto = nur Buchungen, die dieses Konto berühren (alle Zeilen der Buchung
+    bleiben sichtbar); von/bis = Belegdatum (ISO, jeweils einschließlich).
+    """
+    bed, werte = [], []
+    if von:
+        bed.append("datum >= ?"); werte.append(von)
+    if bis:
+        bed.append("datum <= ?"); werte.append(bis)
+    if konto:
+        bed.append("buchungsnr IN (SELECT buchungsnr FROM buchungen WHERE konto = ?)"); werte.append(konto)
+    wo = f" WHERE {' AND '.join(bed)}" if bed else ""
+    rows = con.execute(f"SELECT * FROM buchungen{wo} ORDER BY buchungsnr DESC, id", werte).fetchall()
     gruppen: dict[int, dict] = {}
     for r in rows:
         g = gruppen.setdefault(r["buchungsnr"], {
             "nr": r["buchungsnr"], "datum": r["datum"], "belegnr": r["belegnr"], "text": r["text"], "zeilen": []})
         g["zeilen"].append(dict(r))
     return list(gruppen.values())
+
+
+def gebuchte_konten(con: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in con.execute("SELECT DISTINCT konto FROM buchungen ORDER BY konto")]
 
 
 def kennzahlen(con: sqlite3.Connection) -> dict:
