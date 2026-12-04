@@ -252,6 +252,9 @@ class ImportErgebnis:
     bereits_erfasst: int = 0
     doppelt: int = 0
     ausserhalb: int = 0
+    ki_zugeordnet: int = 0      # davon von der KI zugeordnet
+    ki_konten: int = 0          # Kontovorschläge der KI für die übrigen Umsätze
+    ki_fehler: str = ""
 
 
 def _schluessel(u: Umsatz, nr: int) -> str:
@@ -259,9 +262,15 @@ def _schluessel(u: Umsatz, nr: int) -> str:
     return hashlib.sha256(roh.encode()).hexdigest()
 
 
-def importieren(con: sqlite3.Connection, umsaetze: list[Umsatz], monat: str | None) -> ImportErgebnis:
-    """monat: 'JJJJ-MM' -> nur Umsätze dieses Monats; None -> alle."""
+def importieren(con: sqlite3.Connection, umsaetze: list[Umsatz], monat: str | None,
+                ki_helfer=None) -> ImportErgebnis:
+    """monat: 'JJJJ-MM' -> nur Umsätze dieses Monats; None -> alle.
+
+    ki_helfer: optional Funktion (umsaetze, posten) -> Zuordnungen (siehe ki.bank_zuordnen),
+    die für Umsätze ohne Treffer eine Rechnung oder ein Konto vorschlägt.
+    """
     erg = ImportErgebnis()
+    ohne_treffer: list[tuple[int, Umsatz]] = []
     gesehen: dict[str, int] = {}
     posten = offene_posten(con)
     bank_belege = bereits_erfasste(con)
@@ -315,7 +324,9 @@ def importieren(con: sqlite3.Connection, umsaetze: list[Umsatz], monat: str | No
                  "", sicherheit, p["id"]),
             )
             erg.zugeordnet += 1
-        elif art == "ausgang":
+        else:
+            ohne_treffer.append((beleg_id, u))
+        if not treffer and art == "ausgang":
             # Geldeingang ohne passende Rechnung: Vorschlag mit Hinweis abschwächen.
             con.execute(
                 "UPDATE vorschlaege SET sicherheit = MIN(sicherheit, 40),"
@@ -331,8 +342,65 @@ def importieren(con: sqlite3.Connection, umsaetze: list[Umsatz], monat: str | No
         )
         erg.neu += 1
 
+    if ki_helfer and ohne_treffer:
+        _ki_nacharbeiten(con, ohne_treffer, posten, ki_helfer, erg)
     con.commit()
     return erg
+
+
+def _ki_nacharbeiten(con: sqlite3.Connection, ohne_treffer: list[tuple[int, Umsatz]], posten: list[dict],
+                     ki_helfer, erg: ImportErgebnis) -> None:
+    """Fragt die KI zu Umsätzen ohne Treffer: passende offene Rechnung oder sonst ein Konto."""
+    from .skr04 import KONTEN, STEUERSCHLUESSEL
+    try:
+        antworten = ki_helfer(
+            [dict(nr=i, datum=u.datum, betrag_cent=u.betrag_cent, name=u.name, zweck=u.zweck)
+             for i, (_, u) in enumerate(ohne_treffer)], posten)
+    except Exception as e:  # KI ist nur eine Hilfe; der Import gilt trotzdem
+        erg.ki_fehler = str(e) or "KI nicht erreichbar."
+        return
+    nach_id = {p["id"]: p for p in posten}
+    for a in antworten:
+        try:
+            beleg_id, u = ohne_treffer[int(a.get("nr", -1))]
+        except (IndexError, TypeError, ValueError):
+            continue
+        art = "eingang" if u.betrag_cent < 0 else "ausgang"
+        begr = (a.get("begruendung") or "").strip()[:300]
+        v = con.execute("SELECT id, begruendung FROM vorschlaege WHERE beleg_id=? AND status='offen'",
+                        (beleg_id,)).fetchone()
+        if not v:
+            continue
+        p = nach_id.get(a.get("rechnung_id") or 0)
+        if p and p["art"] == art:
+            if p["brutto_cent"] == abs(u.betrag_cent):
+                soll, haben = ("3300", "1800") if art == "eingang" else ("1800", "1200")
+                con.execute(
+                    "UPDATE vorschlaege SET soll=?, haben=?, bu='', buchungstext=?, begruendung=?, hinweise='',"
+                    " sicherheit=60, ausgleich_beleg_id=? WHERE id=?",
+                    (soll, haben, f"Zahlung {p['belegnr']} {p['partner']}"[:60],
+                     f"KI-Zuordnung: Ausgleich der offenen Rechnung {p['belegnr']} von {p['partner']}. {begr}",
+                     p["id"], v["id"]))
+                con.execute("UPDATE bankumsaetze SET zuordnung='ausgleich' WHERE beleg_id=?", (beleg_id,))
+                del nach_id[p["id"]]
+                erg.zugeordnet += 1
+                erg.ki_zugeordnet += 1
+            else:
+                diff = bh.euro(abs(abs(u.betrag_cent) - p["brutto_cent"]))
+                con.execute(
+                    "UPDATE vorschlaege SET hinweise = TRIM(hinweise || char(10) || ?) WHERE id=?",
+                    (f"Laut KI vermutlich Zahlung zur Rechnung {p['belegnr']} von {p['partner']} "
+                     f"(Differenz {diff}, z. B. Skonto oder Teilzahlung). Das bitte noch von Hand buchen. {begr}",
+                     v["id"]))
+            continue
+        konto = a.get("konto") or ""
+        if konto not in KONTEN or konto in ("1800", "1600", "1200", "3300") or v["begruendung"].startswith("Gelernt"):
+            continue
+        bu = a.get("steuerschluessel") if a.get("steuerschluessel") in STEUERSCHLUESSEL else ""
+        soll, haben = (konto, "1800") if art == "eingang" else ("1800", konto)
+        con.execute("UPDATE vorschlaege SET soll=?, haben=?, bu=?, begruendung=?, sicherheit=MAX(sicherheit, 60)"
+                    " WHERE id=?", (soll, haben, bu, f"KI-Vorschlag: {begr}" if begr else "KI-Vorschlag.", v["id"]))
+        erg.ki_konten += 1
 
 
 def vormonat(heute: date | None = None) -> str:

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block titel %}Einstellungen · HKA Tax{% endblock %}
+{% block inhalt %}
+<h1>Einstellungen &amp; KI</h1>
+<p class="unter">Mit KI (Claude von Anthropic) liest das Programm Belege genauer aus, auch Fotos und Scans, schlägt das SKR04-Konto mit Begründung vor und hilft beim Zuordnen von Bankumsätzen. Gebucht wird weiterhin erst nach deiner Freigabe. Ohne Schlüssel läuft alles wie bisher nur auf deinem Rechner.</p>
+
+<div class="raster einst-raster">
+<form class="formular karte" method="post" action="/einstellungen" autocomplete="off">
+  <div class="breit">
+    <label>Status</label>
+    {% if e.hat_schluessel %}
+    <div class="ki-status an">KI ist eingerichtet · Schlüssel {{ e.schluessel_kurz }}</div>
+    {% else %}
+    <div class="ki-status">KI ist aus · noch kein API-Schlüssel eingetragen</div>
+    {% endif %}
+  </div>
+
+  <div class="breit">
+    <label for="api_key">{{ 'Neuen API-Schlüssel eintragen (leer lassen = behalten)' if e.hat_schluessel else 'API-Schlüssel von Anthropic' }}</label>
+    <input id="api_key" name="api_key" type="password" placeholder="sk-ant-…" spellcheck="false" autocomplete="new-password">
+    <div class="kontoname">Wird nur auf diesem Rechner gespeichert (daten/ki.json), nie im Programmcode oder Repository.</div>
+  </div>
+
+  <div class="breit">
+    <label for="modell">Modell</label>
+    <select id="modell" name="modell">
+      {% for id, (name, ein, aus) in MODELLE.items() %}
+      <option value="{{ id }}" {{ 'selected' if e.modell == id }}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="breit">
+    <label for="firma_name">Eigener Firmenname</label>
+    <input id="firma_name" name="firma_name" value="{{ e.firma }}" placeholder="z. B. Muster GmbH">
+    <div class="kontoname">Damit die KI Eingangs- und Ausgangsrechnungen unterscheidet und deine Firma nie als Lieferant einträgt.</div>
+  </div>
+
+  <div class="breit schalter">
+    <label><input type="checkbox" name="belege" value="1" {{ 'checked' if e.belege }}> KI beim Hochladen von Belegen nutzen</label>
+    <label><input type="checkbox" name="bank_ki" value="1" {{ 'checked' if e.bank }}> KI beim Bankimport nutzen (Umsätze ohne Treffer zuordnen)</label>
+  </div>
+
+  <div class="breit aktionen" style="margin:4px 0 0">
+    <button class="primaer" type="submit" name="aktion" value="speichern">Speichern</button>
+    <button class="knopf" type="submit" name="aktion" value="testen">Speichern und Verbindung testen</button>
+    {% if e.hat_schluessel %}<button class="knopf" type="submit" name="aktion" value="loeschen">Schlüssel löschen</button>{% endif %}
+  </div>
+</form>
+
+<div>
+  <div class="karte">
+    <h2>So bekommst du einen API-Schlüssel</h2>
+    <ol class="schritte">
+      <li>Auf <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> ein Konto anlegen (eigenes Konto, unabhängig von claude.ai).</li>
+      <li>Unter <em>Billing</em> eine Zahlungsart hinterlegen und Guthaben aufladen, z. B. 10 $.</li>
+      <li>Unter <em>API Keys</em> auf <em>Create Key</em> klicken, einen Namen wie „HKA Tax“ vergeben.</li>
+      <li>Den Schlüssel (beginnt mit <code>sk-ant-</code>) kopieren und links einfügen. Er wird nur einmal angezeigt.</li>
+    </ol>
+    <p class="kontoname">Den Schlüssel niemandem schicken, auch nicht in einen Chat. Wer ihn hat, kann auf deine Kosten Anfragen stellen. Im Zweifel in der Console löschen und neu anlegen.</p>
+  </div>
+
+  <div class="karte" style="margin-top:16px">
+    <h2>Kosten und Datenschutz</h2>
+    <ul class="schritte">
+      <li>Abgerechnet wird pro Nutzung über dein Anthropic-Konto. Grob je Beleg: Opus 5.5 etwa 3–6 Cent, Sonnet 5.5 etwa die Hälfte, Haiku 5.5 unter 1 Cent. Ein Bankimport kostet ähnlich viel wie ein Beleg.</li>
+      <li>Jeder Beleg wird nur einmal an die KI geschickt; das Ergebnis wird gespeichert.</li>
+      <li>Bisher: {{ e.anzahl }} KI-Anfragen, zusammen ca. {{ '%.2f' % e.kosten_usd }} $ (Schätzung aus den Tokens; maßgeblich ist die Abrechnung in der Console).</li>
+      <li>Die Belegdatei bzw. die Bankumsätze gehen dafür an Anthropic (USA). Laut den Geschäftsbedingungen nutzt Anthropic API-Daten standardmäßig nicht zum Training. Wenn du das für bestimmte Unterlagen nicht willst, KI hier ausschalten.</li>
+    </ul>
+  </div>
+</div>
+</div>
+{% endblock %}

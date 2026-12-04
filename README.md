@@ -27,7 +27,7 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
   - Bekannte Lieferanten aus früheren Belegen werden bevorzugt wiedererkannt.
   - Prüfhinweise: Netto + Steuer ≠ Brutto, mehrere Steuersätze, Reverse-Charge, ausländische USt-IdNr., möglicher Doppelbeleg.
   - Der USt-Satz vom Beleg korrigiert den Steuerschlüssel im Vorschlag (z. B. Hotel mit 19 % statt 7 %).
-  - Alles läuft lokal, keine Daten verlassen den Rechner.
+  - Ohne KI läuft alles lokal, keine Daten verlassen den Rechner. Mit KI siehe unten.
 - **Beleg von Hand erfassen** (für Belege ohne Datei): Eingangs- oder Ausgangsrechnung, Bruttobetrag, Bezahlung (offen, Bank, Kasse), optional PDF/Foto.
 - **Buchungsvorschlag**: Soll, Haben, Steuerschlüssel und Buchungstext, mit Begründung und Sicherheit.
   - Stichwort-Regeln (Telekom → 6805 Telefon, Aral → 6530 Kfz, Hotel → 6650 mit 7 % …)
@@ -41,6 +41,22 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
   - Doppelter Import derselben Datei wird erkannt. Ein Beispiel-Kontoauszug liegt auf der Bank-Seite.
 - **Journal**: festgeschriebene Buchungen, CSV-Export.
 - **Übersicht**: offene Vorschläge, gebuchte Vor- und Umsatzsteuer, vorläufige Zahllast.
+
+## KI-Auslesen mit Claude (optional)
+
+Unter **Allgemein › Einstellungen** einen API-Schlüssel von Anthropic eintragen. Dann:
+
+- Belege (PDF und Fotos, auch Scans) werden von Claude gelesen: Lieferant, Datum, Rechnungsnr., Netto/Steuer je Steuersatz, USt-IdNr., Reverse-Charge, Eingangs- oder Ausgangsrechnung, bezahlt oder offen.
+- Claude schlägt das **SKR04-Konto mit Begründung** vor. Was du für einen Lieferanten schon einmal freigegeben hast, hat Vorrang; weicht die KI davon ab, steht das als Hinweis dabei.
+- Beim Bankimport ordnet Claude Umsätze ohne Treffer zu: Hinweis bei Skonto/Teilzahlung zu einer offenen Rechnung, sonst ein Kontovorschlag (z. B. Bankgebühren).
+- Jeder Beleg geht nur einmal an die KI, das Ergebnis liegt neben der Datei (`daten/belege/<datei>.ki.json`).
+- Fällt die KI aus (kein Internet, kein Guthaben, falscher Schlüssel), liest das Programm wie bisher regelbasiert.
+- Gebucht wird weiterhin erst nach deiner Freigabe.
+
+Schlüssel anlegen: auf console.anthropic.com ein Konto anlegen, unter *Billing* Guthaben aufladen, unter *API Keys* einen Schlüssel erzeugen und in die Einstellungsseite kopieren. Er wird nur lokal in `daten/ki.json` gespeichert (der Ordner `daten/` ist von Git ausgenommen).
+
+Kosten: grob 3–6 Cent je Beleg mit Claude Opus 5.5 (Standard), etwa die Hälfte mit Sonnet 5.5, unter 1 Cent mit Haiku 5.5. Die Einstellungsseite zeigt eine Schätzung des bisherigen Verbrauchs.
+Datenschutz: Die Belegdatei bzw. die Bankumsätze werden dafür an Anthropic übertragen.
 
 ## Lohn (erste Version, bitte von einem Lohnprofi prüfen lassen)
 
@@ -88,6 +104,7 @@ Beispielrechnungen zum Ausprobieren: `tests/beispiele/*.pdf`.
 | `hka_tax/skr04.py` | Konten und Steuerschlüssel |
 | `hka_tax/vorschlag.py` | Regeln für Buchungsvorschläge |
 | `hka_tax/auslesen.py` | Belege auslesen (PDF-Text, optional OCR) |
+| `hka_tax/ki.py` | KI-Auslesen und Bank-Zuordnung mit Claude, Einstellungen |
 | `hka_tax/buchhaltung.py` | Fachlogik: Belege, Freigabe, Journalzeilen, Kennzahlen |
 | `hka_tax/bank.py` | Kontoauszug einlesen (CSV, CAMT.053), offene Posten, Ausziffern |
 | `hka_tax/db.py` | SQLite-Schema |

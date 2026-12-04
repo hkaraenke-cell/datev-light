@@ -17,11 +17,12 @@
     </span>
     <strong>Belege hier ablegen</strong>
     <span>oder klicken, um Dateien auszuwählen</span>
-    <span class="klein">PDF oder Foto · mehrere Dateien möglich · wird nur auf deinem Rechner ausgelesen</span>
+    <span class="klein">PDF oder Foto · mehrere Dateien möglich · {% if ki_einst.fuer_belege %}wird mit KI (Claude) ausgelesen{% else %}wird nur auf deinem Rechner ausgelesen{% endif %}</span>
   </label>
   <noscript><button class="primaer" type="submit">Hochladen und auslesen</button></noscript>
 </form>
-<p class="nebenweg"><a href="/belege/neu?von_hand=1">Beleg ohne Datei von Hand erfassen</a></p>
+<p class="nebenweg"><a href="/belege/neu?von_hand=1">Beleg ohne Datei von Hand erfassen</a>{% if ki_einst.fuer_belege %} ·
+  KI-Auslesen ist an ({{ ki_einst.modell_name.split(' (')[0] }}). <a href="/einstellungen">Einstellungen</a>{% endif %}</p>
 <script>
   (function () {
     const f = document.getElementById("hochladen"), i = document.getElementById("upload"), a = f.querySelector(".ablage");
