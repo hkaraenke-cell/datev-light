@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import bank
 from . import buchhaltung as bh
+from . import bwa
 from . import ustva
 from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
 from .db import db_pfad, verbinden
@@ -48,8 +49,13 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
 
     # ---------- Übersicht ----------
     @app.get("/", response_class=HTMLResponse)
-    def uebersicht(request: Request):
-        return seite(request, "uebersicht.html", k=bh.kennzahlen(con), aktiv="uebersicht")
+    def uebersicht(request: Request, bwa_monat: str = ""):
+        monate = bwa.monate_mit_buchungen(con)
+        if bwa_monat not in monate:
+            bwa_monat = ""
+        return seite(request, "uebersicht.html", k=bh.kennzahlen(con), aktiv="uebersicht",
+                     b=bwa.berechnen(con, bwa_monat or None), bwa_monate=monate,
+                     anteil=bwa.anteil, monat_name=bwa.monat_name)
 
     # ---------- Belege hochladen / erfassen ----------
     erlaubte_endungen = BILD_ENDUNGEN | {".pdf"}

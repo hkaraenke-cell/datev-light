@@ -7,18 +7,54 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+{% set menue = [
+  ("Buchhaltung", [
+    ("uebersicht", "/", "Übersicht"),
+    ("beleg", "/belege/neu", "Belege hochladen"),
+    ("pruefen", "/pruefen", "Prüfen & freigeben"),
+    ("ustva", "/ustva", "Umsatzsteuervoranmeldung"),
+    ("bank", "/bank", "Bank"),
+    ("journal", "/journal", "Journal"),
+  ]),
+  ("Allgemein", [
+    ("konten", "/konten", "Konten"),
+  ]),
+] %}
 <header class="kopf">
+  <button type="button" class="menue-knopf" id="menue-knopf" aria-expanded="false" aria-controls="menue" aria-label="Menü öffnen">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    {% if offen_anzahl %}<span class="punkt" title="{{ offen_anzahl }} warten auf Freigabe"></span>{% endif %}
+  </button>
   <a class="logo" href="/">HKA <span>Tax</span></a>
-  <nav>
-    <a href="/" class="{{ 'aktiv' if aktiv == 'uebersicht' }}">Übersicht</a>
-    <a href="/belege/neu" class="{{ 'aktiv' if aktiv == 'beleg' }}">Belege hochladen</a>
-    <a href="/pruefen" class="{{ 'aktiv' if aktiv == 'pruefen' }}">Prüfen &amp; freigeben{% if offen_anzahl %}<span class="badge">{{ offen_anzahl }}</span>{% endif %}</a>
-    <a href="/ustva" class="{{ 'aktiv' if aktiv == 'ustva' }}">Umsatzsteuervoranmeldung</a>
-    <a href="/bank" class="{{ 'aktiv' if aktiv == 'bank' }}">Bank</a>
-    <a href="/journal" class="{{ 'aktiv' if aktiv == 'journal' }}">Journal</a>
-    <a href="/konten" class="{{ 'aktiv' if aktiv == 'konten' }}">Konten</a>
-  </nav>
+  {% for gruppe, eintraege in menue %}{% for key, url, name in eintraege if key == aktiv %}
+  <span class="wo"><span class="leise">{{ gruppe }} ›</span> {{ name }}</span>
+  {% endfor %}{% endfor %}
 </header>
+<div class="menue-schleier" id="menue-schleier" hidden></div>
+<nav class="menue" id="menue" aria-label="Hauptmenü" hidden>
+  {% for gruppe, eintraege in menue %}
+  <div class="menue-gruppe">
+    <div class="menue-titel">{{ gruppe }}</div>
+    {% for key, url, name in eintraege %}
+    <a href="{{ url }}" class="{{ 'aktiv' if aktiv == key }}">{{ name }}{% if key == 'pruefen' and offen_anzahl %}<span class="badge">{{ offen_anzahl }}</span>{% endif %}</a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</nav>
+<script>
+(function () {
+  var knopf = document.getElementById("menue-knopf"), menue = document.getElementById("menue"),
+      schleier = document.getElementById("menue-schleier");
+  function setzen(offen) {
+    menue.hidden = schleier.hidden = !offen;
+    knopf.setAttribute("aria-expanded", offen);
+    knopf.setAttribute("aria-label", offen ? "Menü schließen" : "Menü öffnen");
+  }
+  knopf.addEventListener("click", function () { setzen(menue.hidden); });
+  schleier.addEventListener("click", function () { setzen(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") setzen(false); });
+})();
+</script>
 <main>
   {% if meldung %}<div class="meldung">{{ meldung }}</div>{% endif %}
   {% if fehler %}<div class="fehler">{{ fehler }}</div>{% endif %}

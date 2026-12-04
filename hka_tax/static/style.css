@@ -24,12 +24,26 @@ header.kopf {
 }
 .logo { font-weight: 700; font-size: 17px; letter-spacing: -0.01em; color: var(--text); text-decoration: none; }
 .logo span { color: var(--akzent); }
-nav { display: flex; gap: 4px; flex-wrap: wrap; }
-nav a {
-  text-decoration: none; color: var(--leise); padding: 7px 12px; border-radius: 8px; font-weight: 500;
+.menue-knopf {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; margin-left: -8px; border: 0; background: transparent; color: var(--text);
 }
-nav a:hover { background: var(--bg); color: var(--text); }
-nav a.aktiv { background: var(--akzent-hell); color: var(--akzent); }
+.menue-knopf:hover, .menue-knopf[aria-expanded="true"] { background: var(--bg); }
+.menue-knopf .punkt { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--akzent); border: 2px solid var(--karte); }
+.wo { font-weight: 500; margin-left: auto; color: var(--text); font-size: 14px; }
+.menue {
+  position: fixed; z-index: 20; top: 0; left: 0; bottom: 0; width: 290px; max-width: 86vw; overflow-y: auto;
+  background: var(--karte); border-right: 1px solid var(--linie); padding: 70px 14px 24px;
+  box-shadow: 0 10px 30px rgba(20, 30, 40, .12);
+}
+.menue[hidden], .menue-schleier[hidden] { display: none; }
+.menue-schleier { position: fixed; inset: 0; z-index: 19; background: rgba(20, 30, 40, .25); }
+header.kopf { position: relative; z-index: 21; }
+.menue-gruppe { margin-bottom: 18px; }
+.menue-titel { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--leise); font-weight: 600; padding: 0 12px 6px; }
+.menue a { display: flex; align-items: center; justify-content: space-between; text-decoration: none; color: var(--text); padding: 9px 12px; border-radius: 8px; font-weight: 500; }
+.menue a:hover { background: var(--bg); }
+.menue a.aktiv { background: var(--akzent-hell); color: var(--akzent); }
 .badge {
   display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px;
   background: var(--akzent); color: #fff; font-size: 12px; text-align: center; line-height: 20px;
@@ -137,7 +151,8 @@ input.auto, select.auto { background: var(--akzent-hell); border-color: #b9dccf;
   .belegvorschau { position: static; }
   .belegvorschau iframe { height: 60vh; }
   .hochladen .ablage { padding: 40px 16px; }
-  header.kopf { height: auto; flex-wrap: wrap; padding: 10px 16px; gap: 8px; }
+  header.kopf { padding: 0 16px; gap: 12px; }
+  .wo .leise { display: none; }
   main { padding: 20px 16px 48px; }
   form.formular { grid-template-columns: 1fr; }
   .vorschlag { grid-template-columns: 24px 1fr; }
@@ -174,3 +189,19 @@ details summary { cursor: pointer; font-weight: 600; }
   main { padding: 0; }
   .karte { border: 0; padding: 8px 0; }
 }
+
+/* BWA auf der Übersicht */
+.bwa-kopf { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.bwa-kopf h2 { margin: 0; }
+.bwa-kopf form { display: flex; gap: 8px; align-items: center; margin: 0; }
+.bwa-kopf select { width: auto; }
+.bwa-kacheln { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.bwa-kacheln .karte { padding: 14px 16px; background: var(--bg); border: 0; }
+.bwa-kacheln .zahl { font-size: 22px; }
+table.bwa { min-width: 520px; }
+table.bwa tr.zwischen td { font-weight: 650; background: var(--bg); }
+table.bwa tr.ergebnis td { font-weight: 700; font-size: 16px; border-top: 2px solid var(--text); border-bottom: 0; }
+table.bwa td.minus { color: var(--rot); }
+table.bwa td.plus { color: var(--akzent); }
+table.bwa .erklaerung { display: block; font-size: 12px; font-weight: 400; color: var(--leise); }
+@media (max-width: 820px) { .bwa-kacheln { grid-template-columns: 1fr; } }
