@@ -1,10 +1,59 @@
 {% extends "base.html" %}
-{% block titel %}Beleg erfassen · HKA Tax{% endblock %}
+{% block titel %}Belege · HKA Tax{% endblock %}
 {% block inhalt %}
-<h1>Beleg erfassen</h1>
-<p class="unter">Nach dem Speichern schlägt das Programm einen Buchungssatz vor. Gebucht wird erst, wenn du ihn freigibst.</p>
+{% macro auto(feld) %}{% if erkannt and feld in erkannt.gefunden %}<span class="auto-marke" title="Automatisch vom Beleg gelesen, bitte prüfen">erkannt</span>{% endif %}{% endmacro %}
+{% macro auto_klasse(feld) %}{{ 'auto' if erkannt and feld in erkannt.gefunden }}{% endmacro %}
 
-<form class="formular karte" method="post" enctype="multipart/form-data">
+{% if not datei_name and not von_hand %}
+{# ---------- Startseite: Upload-Fläche ---------- #}
+<h1>Belege hochladen</h1>
+<p class="unter">Rechnungen einfach hier ablegen, auch mehrere auf einmal. Das Programm liest Datum, Betrag, Steuer und Lieferant aus und legt die Buchungsvorschläge zur Prüfung bereit. Gebucht wird erst, wenn du freigibst.</p>
+
+<form class="hochladen" method="post" action="/belege/auslesen" enctype="multipart/form-data" id="hochladen">
+  <label class="ablage" for="upload">
+    <input id="upload" type="file" name="dateien" accept=".pdf,image/*" multiple required>
+    <span class="ablage-symbol" aria-hidden="true">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+    </span>
+    <strong>Belege hier ablegen</strong>
+    <span>oder klicken, um Dateien auszuwählen</span>
+    <span class="klein">PDF oder Foto · mehrere Dateien möglich · wird nur auf deinem Rechner ausgelesen</span>
+  </label>
+  <noscript><button class="primaer" type="submit">Hochladen und auslesen</button></noscript>
+</form>
+<p class="nebenweg"><a href="/belege/neu?von_hand=1">Beleg ohne Datei von Hand erfassen</a></p>
+<script>
+  (function () {
+    const f = document.getElementById("hochladen"), i = document.getElementById("upload"), a = f.querySelector(".ablage");
+    const los = () => { a.classList.add("laedt"); f.submit(); };
+    i.addEventListener("change", () => { if (i.files.length) los(); });
+    ["dragenter", "dragover"].forEach(t => a.addEventListener(t, e => { e.preventDefault(); a.classList.add("drueber"); }));
+    ["dragleave", "drop"].forEach(t => a.addEventListener(t, e => { e.preventDefault(); a.classList.remove("drueber"); }));
+    a.addEventListener("drop", e => { if (e.dataTransfer.files.length) { i.files = e.dataTransfer.files; los(); } });
+  })();
+</script>
+
+{% else %}
+{# ---------- Formular: Korrigieren / Nachtragen / von Hand ---------- #}
+{% if beleg_id %}
+<h1>Beleg korrigieren</h1>
+<p class="unter">Belegdaten vor der Freigabe ändern. Der Buchungsvorschlag wird danach neu berechnet.</p>
+{% elif datei_name %}
+<h1>Angaben ergänzen</h1>
+<p class="unter">Links die gelesenen Felder, rechts dein Beleg. Grün markierte Felder hat das Programm erkannt.</p>
+{% else %}
+<h1>Beleg von Hand erfassen</h1>
+<p class="unter">Für Belege ohne Datei. <a href="/belege/neu">Zurück zum Hochladen</a></p>
+{% endif %}
+
+<div class="{{ 'erfassen-zweispaltig' if datei_name }}">
+<form class="formular karte" method="post" action="{{ '/belege/%d/bearbeiten' % beleg_id if beleg_id else '/belege/neu' }}" enctype="multipart/form-data">
+  {% if auslese_hinweise %}
+  <div class="breit">
+    {% for h in auslese_hinweise %}<div class="hinweis">{{ h }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
   <div class="breit">
     <label>Belegart</label>
     <div class="umschalter">
@@ -14,43 +63,78 @@
   </div>
 
   <div>
-    <label for="datum">Belegdatum</label>
-    <input id="datum" type="date" name="datum" value="{{ werte.get('datum', heute) }}" required>
+    <label for="datum">Belegdatum {{ auto('datum') }}</label>
+    <input id="datum" class="{{ auto_klasse('datum') }}" type="date" name="datum" value="{{ werte.get('datum', heute) }}" required>
   </div>
   <div>
-    <label for="belegnr">Belegnummer</label>
-    <input id="belegnr" name="belegnr" value="{{ werte.get('belegnr', '') }}" placeholder="z. B. RE-2024-118">
+    <label for="belegnr">Belegnummer {{ auto('belegnr') }}</label>
+    <input id="belegnr" class="{{ auto_klasse('belegnr') }}" name="belegnr" value="{{ werte.get('belegnr', '') }}" placeholder="z. B. RE-2024-118">
   </div>
 
   <div class="breit">
-    <label for="partner">Lieferant bzw. Kunde</label>
-    <input id="partner" name="partner" value="{{ werte.get('partner', '') }}" placeholder="z. B. Telekom Deutschland GmbH" required>
+    <label for="partner">Lieferant bzw. Kunde {{ auto('partner') }}</label>
+    <input id="partner" class="{{ auto_klasse('partner') }}" name="partner" value="{{ werte.get('partner', '') }}" placeholder="z. B. Telekom Deutschland GmbH" required>
   </div>
   <div class="breit">
-    <label for="beschreibung">Was wurde gekauft / verkauft?</label>
-    <input id="beschreibung" name="beschreibung" value="{{ werte.get('beschreibung', '') }}" placeholder="z. B. Mobilfunk November">
+    <label for="beschreibung">Was wurde gekauft / verkauft? {{ auto('beschreibung') }}</label>
+    <input id="beschreibung" class="{{ auto_klasse('beschreibung') }}" name="beschreibung" value="{{ werte.get('beschreibung', '') }}" placeholder="z. B. Mobilfunk November">
   </div>
 
   <div>
-    <label for="betrag">Bruttobetrag (inkl. USt)</label>
-    <input id="betrag" name="betrag" inputmode="decimal" value="{{ werte.get('betrag', '') }}" placeholder="119,00" required>
+    <label for="betrag">Bruttobetrag (inkl. USt) {{ auto('betrag') }}</label>
+    <input id="betrag" class="{{ auto_klasse('betrag') }}" name="betrag" inputmode="decimal" value="{{ werte.get('betrag', '') }}" placeholder="119,00" required>
+    {% if erkannt and erkannt.netto_cent %}<div class="kontoname">Netto {{ erkannt.netto_cent|euro }}{% if erkannt.steuer_cent is not none %} · Steuer {{ erkannt.steuer_cent|euro }}{% endif %}</div>{% endif %}
   </div>
   <div>
-    <label for="zahlungsart">Bezahlung</label>
-    <select id="zahlungsart" name="zahlungsart">
+    <label for="steuersatz">Umsatzsteuer laut Beleg {{ auto('steuersatz') }}</label>
+    <select id="steuersatz" class="{{ auto_klasse('steuersatz') }}" name="steuersatz">
+      {% for wert, text in [('', 'Nicht angegeben (Vorschlag entscheidet)'), ('19', '19 %'), ('7', '7 %'), ('0', 'Ohne Umsatzsteuer')] %}
+      <option value="{{ wert }}" {{ 'selected' if werte.get('steuersatz', '') == wert }}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div>
+    <label for="zahlungsart">Bezahlung {{ auto('zahlungsart') }}</label>
+    <select id="zahlungsart" class="{{ auto_klasse('zahlungsart') }}" name="zahlungsart">
       {% for wert, text in [('offen', 'Noch offen (Rechnung)'), ('bank', 'Bereits per Bank bezahlt'), ('kasse', 'Bar aus der Kasse')] %}
       <option value="{{ wert }}" {{ 'selected' if werte.get('zahlungsart', 'offen') == wert }}>{{ text }}</option>
       {% endfor %}
     </select>
   </div>
+  {% if erkannt and erkannt.ust_id %}
+  <div>
+    <label>USt-IdNr. des Partners</label>
+    <input value="{{ erkannt.ust_id }}" readonly>
+  </div>
+  {% endif %}
 
+  {% if datei_name %}
+  <input type="hidden" name="datei_gespeichert" value="{{ datei_name }}">
+  {% elif not beleg_id %}
   <div class="breit">
     <label for="datei">Beleg-Datei (PDF oder Foto, optional)</label>
     <input id="datei" type="file" name="datei" accept=".pdf,image/*">
   </div>
+  {% endif %}
+  {% if weitere %}<input type="hidden" name="weitere" value="{{ weitere }}">{% endif %}
 
   <div class="breit aktionen" style="margin:4px 0 0">
-    <button class="primaer" type="submit">Speichern und Vorschlag erstellen</button>
+    <button class="primaer" type="submit">{{ 'Korrektur speichern' if beleg_id else ('Speichern und weiter' if weitere else 'Speichern und Vorschlag erstellen') }}</button>
+    <a class="knopf" href="{{ '/pruefen' if beleg_id else '/belege/neu' }}">Abbrechen</a>
   </div>
 </form>
+
+{% if datei_name %}
+<aside class="belegvorschau karte">
+  {% if ist_pdf %}
+  <iframe src="/belege/datei/{{ datei_name }}#view=FitH" title="Beleg"></iframe>
+  {% else %}
+  <img src="/belege/datei/{{ datei_name }}" alt="Beleg">
+  {% endif %}
+  <a class="kontoname" href="/belege/datei/{{ datei_name }}" target="_blank">In neuem Tab öffnen</a>
+</aside>
+{% endif %}
+</div>
+{% endif %}
 {% endblock %}

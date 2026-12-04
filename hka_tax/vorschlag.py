@@ -48,7 +48,7 @@ REGELN_EINGANG: list[Regel] = [
     Regel(r"google ads|facebook ads|meta ads|werbung|marketing|anzeige|flyer|druckerei", "6600", "9", "Werbung"),
     Regel(r"software|lizenz|abo|subscription|saas|cloud|microsoft|adobe|github|slack|zoom|notion|figma|openai", "6837", "9", "Software/Lizenzen"),
     Regel(r"zeitung|zeitschrift|fachbuch|buch|thalia|hugendubel", "6820", "8", "Literatur"),
-    Regel(r"bürobedarf|büromaterial|papier|toner|staples|viking|schreibwaren", "6815", "9", "Bürobedarf"),
+    Regel(r"bürobedarf|büromaterial|papier|kopierpapier|druckerpapier|toner|ordner|staples|viking|schreibwaren", "6815", "9", "Bürobedarf"),
     Regel(r"kontoführung|bankgebühr|gebühr|entgelt", "6855", "", "Bankgebühren"),
     Regel(r"wareneinkauf|großhandel|ware|material", "5400", "9", "Wareneingang"),
     Regel(r"amazon", "6815", "9", "Bürobedarf (Amazon)",

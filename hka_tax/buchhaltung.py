@@ -2,7 +2,7 @@
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .skr04 import KONTEN, STEUERSCHLUESSEL
 from .vorschlag import partner_schluessel, schlage_vor
@@ -61,10 +61,43 @@ class BelegEingabe:
     brutto_cent: int
     zahlungsart: str
     datei: str | None = None
+    steuersatz: int | None = None   # vom Beleg abgelesener USt-Satz (19, 7, 0), falls bekannt
+    hinweise: list[str] = field(default_factory=list)  # z. B. Hinweise vom Auslesen
 
 
-def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe, vorschlag: bool = True) -> int:
-    """Speichert den Beleg und erzeugt (standardmäßig) sofort einen Buchungsvorschlag."""
+# Steuersatz laut Beleg -> passender Steuerschlüssel
+BU_FUER_SATZ = {
+    "eingang": {19: "9", 7: "8", 0: ""},
+    "ausgang": {19: "3", 7: "2", 0: ""},
+}
+
+
+def bekannte_partner(con: sqlite3.Connection) -> list[str]:
+    """Geschäftspartner aus früheren Belegen (zum Wiedererkennen beim Auslesen)."""
+    return [r[0] for r in con.execute("SELECT DISTINCT partner FROM belege ORDER BY id DESC LIMIT 500")]
+
+
+def satz_aus_bu(bu: str) -> int | None:
+    sk = STEUERSCHLUESSEL.get(bu)
+    return sk.satz if sk else None
+
+
+def moegliche_doppel(con: sqlite3.Connection, b: "BelegEingabe", ohne_id: int | None = None) -> list[dict]:
+    """Belege desselben Partners mit gleicher Belegnummer oder gleichem Betrag und Datum."""
+    key = partner_schluessel(b.partner)
+    nr = b.belegnr.strip()
+    treffer = []
+    for r in con.execute("SELECT id, belegnr, datum, partner, brutto_cent FROM belege WHERE art=?", (b.art,)):
+        if r["id"] == ohne_id or partner_schluessel(r["partner"]) != key:
+            continue
+        gleiche_nr = nr and nr != "-" and r["belegnr"].strip().lower() == nr.lower()
+        gleicher_betrag = r["brutto_cent"] == b.brutto_cent and r["datum"] == b.datum
+        if gleiche_nr or gleicher_betrag:
+            treffer.append(dict(r))
+    return treffer
+
+
+def _pruefen(b: BelegEingabe) -> None:
     if b.art not in ("eingang", "ausgang"):
         raise Fehler("Unbekannte Belegart.")
     if b.zahlungsart not in ("offen", "bank", "kasse"):
@@ -74,6 +107,11 @@ def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe, vorschlag: bool = Tr
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", b.datum):
         raise Fehler("Bitte ein gültiges Datum angeben.")
 
+
+def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe, vorschlag: bool = True) -> int:
+    """Speichert den Beleg und erzeugt (standardmäßig) sofort einen Buchungsvorschlag."""
+    _pruefen(b)
+    doppel = moegliche_doppel(con, b)
     cur = con.execute(
         "INSERT INTO belege (belegnr, datum, art, partner, beschreibung, brutto_cent, zahlungsart, datei)"
         " VALUES (?,?,?,?,?,?,?,?)",
@@ -82,20 +120,70 @@ def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe, vorschlag: bool = Tr
     )
     beleg_id = cur.lastrowid
     if not vorschlag:
-        return beleg_id
+        return beleg_id  # z. B. Kontoauszug mit Ausgleichs-Vorschlag, den bank.py selbst anlegt
+    _vorschlag_erzeugen(con, beleg_id, b, doppel)
+    con.commit()
+    return beleg_id
 
+
+def beleg_laden(con: sqlite3.Connection, beleg_id: int) -> dict:
+    """Beleg mit seinem offenen Vorschlag (nur offene Belege sind änderbar)."""
+    r = con.execute(
+        "SELECT b.*, v.bu FROM belege b JOIN vorschlaege v ON v.beleg_id = b.id"
+        " WHERE b.id=? AND v.status='offen'"
+        "   AND NOT EXISTS (SELECT 1 FROM bankumsaetze u WHERE u.beleg_id = b.id)", (beleg_id,)).fetchone()
+    if not r:
+        raise Fehler("Beleg nicht gefunden oder schon geprüft.")
+    return dict(r)
+
+
+def beleg_aendern(con: sqlite3.Connection, beleg_id: int, b: BelegEingabe) -> None:
+    """Korrigiert Belegdaten vor der Freigabe und erzeugt den Vorschlag neu."""
+    beleg_laden(con, beleg_id)
+    _pruefen(b)
+    doppel = moegliche_doppel(con, b, ohne_id=beleg_id)
+    con.execute(
+        "UPDATE belege SET belegnr=?, datum=?, art=?, partner=?, beschreibung=?, brutto_cent=?, zahlungsart=?"
+        " WHERE id=?",
+        (b.belegnr.strip() or "-", b.datum, b.art, b.partner.strip(), b.beschreibung.strip(),
+         b.brutto_cent, b.zahlungsart, beleg_id),
+    )
+    con.execute("DELETE FROM vorschlaege WHERE beleg_id=? AND status='offen'", (beleg_id,))
+    _vorschlag_erzeugen(con, beleg_id, b, doppel)
+    con.commit()
+
+
+def _vorschlag_erzeugen(con: sqlite3.Connection, beleg_id: int, b: BelegEingabe, doppel: list[dict]) -> None:
     gelernt = con.execute(
         "SELECT konto, bu, anzahl FROM lernregeln WHERE art=? AND partner_key=?",
         (b.art, partner_schluessel(b.partner)),
     ).fetchone()
     v = schlage_vor(b.art, b.partner, b.beschreibung, b.zahlungsart, dict(gelernt) if gelernt else None)
+
+    # Steuersatz vom Beleg hat Vorrang vor Stichwort-Regel bzw. Gelerntem.
+    if b.steuersatz is not None and b.steuersatz in BU_FUER_SATZ[b.art]:
+        bu_beleg = BU_FUER_SATZ[b.art][b.steuersatz]
+        if bu_beleg != v.bu:
+            alt = STEUERSCHLUESSEL[v.bu].name if v.bu in STEUERSCHLUESSEL else v.bu
+            v.hinweise.insert(0, f"Steuerschlüssel an den Beleg angepasst: dort stehen {b.steuersatz} % "
+                                 f"(Vorschlag war „{alt}“).")
+            v.bu = bu_beleg
+        else:
+            v.sicherheit = min(99, v.sicherheit + 10)
+    # Doppelte Reverse-Charge-Hinweise (Beleg + Stichwort) vermeiden
+    if any("Reverse-Charge" in h for h in b.hinweise):
+        v.hinweise = [h for h in v.hinweise if "Reverse-Charge" not in h]
+    v.hinweise = list(b.hinweise) + v.hinweise
+    for d in doppel:
+        v.hinweise.insert(0, f"Möglicher Doppelbeleg: {d['partner']}, Beleg {d['belegnr']} vom "
+                             f"{d['datum'][8:10]}.{d['datum'][5:7]}.{d['datum'][:4]} über {euro(d['brutto_cent'])} "
+                             "ist schon erfasst.")
+        v.sicherheit = min(v.sicherheit, 20)
     con.execute(
         "INSERT INTO vorschlaege (beleg_id, soll, haben, bu, buchungstext, begruendung, hinweise, sicherheit)"
         " VALUES (?,?,?,?,?,?,?,?)",
         (beleg_id, v.soll, v.haben, v.bu, v.buchungstext, v.begruendung, "\n".join(v.hinweise), v.sicherheit),
     )
-    con.commit()
-    return beleg_id
 
 
 # ---------- Buchungszeilen ----------

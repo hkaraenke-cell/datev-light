@@ -8,7 +8,7 @@ Freigegebene Buchungen stehen fest im Journal.</p>
 {% if not vorschlaege %}
   <div class="karte leer">
     Alles erledigt. Keine offenen Vorschläge.<br><br>
-    <a class="knopf primaer" href="/belege/neu">Beleg erfassen</a>
+    <a class="knopf primaer" href="/belege/neu">Belege hochladen</a>
   </div>
 {% else %}
 <datalist id="konten">
@@ -39,7 +39,10 @@ Freigegebene Buchungen stehen fest im Journal.</p>
       {% if v.beschreibung %}<div class="meta">{{ v.beschreibung }}</div>{% endif %}
       {% if v.aus_bank %}<div class="meta"><span class="marke">Kontoauszug</span>{% if v.ausgleich_nr %} <span class="marke gruen">gleicht Rechnung {{ v.ausgleich_nr }} vom {{ v.ausgleich_datum | datum }} aus</span>{% endif %}</div>{% endif %}
       <div class="betrag">{{ v.brutto_cent | euro }}</div>
-      {% if v.datei %}<div class="meta"><a href="/belege/datei/{{ v.datei }}" target="_blank">Beleg ansehen</a></div>{% endif %}
+      <div class="meta">
+        {% if v.datei %}<a href="/belege/datei/{{ v.datei }}" target="_blank">Beleg ansehen</a> · {% endif %}
+        {% if not v.aus_bank %}<a href="/belege/{{ v.beleg_id }}/bearbeiten">Belegdaten korrigieren</a>{% endif %}
+      </div>
 
       {% set stufe = 'hoch' if v.sicherheit >= 70 else ('mittel' if v.sicherheit >= 50 else 'niedrig') %}
       <div class="sicherheit">

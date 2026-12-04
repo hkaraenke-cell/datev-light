@@ -131,3 +131,10 @@ def test_alte_datenbank_wird_migriert(tmp_path):
     alt.commit(); alt.close()
     c = verbinden(pfad)
     assert "ausgleich_beleg_id" in {r["name"] for r in c.execute("PRAGMA table_info(vorschlaege)")}
+
+
+def test_kontoauszug_beleg_ist_nicht_als_beleg_aenderbar(con):
+    bank.importieren(con, bank.lies_camt(CAMT), None)
+    v = bh.offene_vorschlaege(con)[0]
+    with pytest.raises(bh.Fehler):
+        bh.beleg_laden(con, v["beleg_id"])
