@@ -99,7 +99,38 @@ table.mini td, table.mini th { padding: 4px 6px; font-size: 13px; }
 tr.gruppe td { border-top: 2px solid var(--linie); }
 .leer { text-align: center; padding: 48px 20px; color: var(--leise); }
 
+
+/* Beleg hochladen & auslesen */
+.hochladen { max-width: 860px; margin-bottom: 8px; }
+.hochladen .ablage {
+  margin: 0; border: 2px dashed #c9d3dc; border-radius: 14px; padding: 64px 24px; background: var(--karte);
+  text-align: center; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; font-weight: 500;
+  transition: border-color .15s, background .15s;
+}
+.hochladen .ablage strong { font-size: 19px; }
+.hochladen .ablage span { color: var(--leise); }
+.hochladen .ablage .klein { font-size: 12px; margin-top: 8px; }
+.ablage-symbol { color: var(--akzent) !important; margin-bottom: 6px; }
+.hochladen .ablage input { display: none; }
+.hochladen .ablage:hover, .hochladen .ablage.drueber { border-color: var(--akzent); background: var(--akzent-hell); }
+.hochladen .ablage.laedt strong::after { content: " · wird ausgelesen …"; color: var(--akzent); }
+.nebenweg { font-size: 14px; margin-top: 14px; }
+.erfassen-zweispaltig { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.erfassen-zweispaltig form.formular { max-width: none; }
+.belegvorschau { position: sticky; top: 16px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.belegvorschau iframe { width: 100%; height: 78vh; border: 0; border-radius: 6px; background: var(--bg); }
+.belegvorschau img { width: 100%; height: auto; border-radius: 6px; }
+input.auto, select.auto { background: var(--akzent-hell); border-color: #b9dccf; }
+.auto-marke {
+  font-size: 11px; font-weight: 600; color: var(--akzent); background: var(--akzent-hell);
+  border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px;
+}
+
 @media (max-width: 820px) {
+  .erfassen-zweispaltig { grid-template-columns: 1fr; }
+  .belegvorschau { position: static; }
+  .belegvorschau iframe { height: 60vh; }
+  .hochladen .ablage { padding: 40px 16px; }
   header.kopf { height: auto; flex-wrap: wrap; padding: 10px 16px; gap: 8px; }
   main { padding: 20px 16px 48px; }
   form.formular { grid-template-columns: 1fr; }
