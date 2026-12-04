@@ -22,6 +22,41 @@
   </div>
 </div>
 
+{% if fehlend %}
+<section class="karte fehlende-belege" id="fehlende-belege">
+  <h2>⚠ {{ fehlend | length }} Bankbuchung{{ 'en' if fehlend | length != 1 }} ohne Beleg</h2>
+  <p class="etikett" style="margin:0 0 12px">Zu jeder Buchung gehört ein Beleg. Für diese Zahlungen auf dem Konto fehlt noch die Rechnung oder Quittung.
+    Bitte Beleg anhängen oder, wenn wirklich keiner nötig ist (z. B. Kontoführungsgebühren), kurz begründen.</p>
+  <div class="tabelle-scroll">
+  <table class="fehlend">
+    <tr><th>Datum</th><th>Zahlung</th><th class="zahl-z">Betrag</th><th>Beleg</th></tr>
+    {% for f in fehlend %}
+    <tr>
+      <td>{{ f.datum | datum }}</td>
+      <td>{{ f.name or 'Bank' }}<span class="erklaerung">{{ f.zweck }}{% if f.ziel_nr and not f.ziel_nr.startswith('KA ') and f.ziel_nr not in (f.zweck or '') %} · Rechnung {{ f.ziel_nr }}{% endif %}</span></td>
+      <td class="zahl-z {{ 'minus' if f.betrag_cent < 0 }}">{{ f.betrag_cent | euro }}</td>
+      <td>
+        <form class="inline" method="post" action="/belege/{{ f.beleg_id }}/datei" enctype="multipart/form-data">
+          <label class="knopf klein primaer datei-knopf">Beleg anhängen
+            <input type="file" name="datei" accept=".pdf,image/*" onchange="this.form.submit()" required>
+          </label>
+          <noscript><button type="submit" class="klein">Hochladen</button></noscript>
+        </form>
+        <details class="verzicht">
+          <summary>Kein Beleg nötig</summary>
+          <form class="inline" method="post" action="/belege/{{ f.beleg_id }}/ohne-beleg">
+            <input name="grund" placeholder="Grund, z. B. Bankgebühr laut Kontoauszug" required>
+            <button type="submit" class="klein">Speichern</button>
+          </form>
+        </details>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+</section>
+{% endif %}
+
 <div class="karte" style="margin-bottom:24px">
   <div class="etikett">Vorläufige Zahllast (Umsatzsteuer − Vorsteuer), alle freigegebenen Buchungen</div>
   <div class="zahl">{{ k.zahllast | euro }}</div>
