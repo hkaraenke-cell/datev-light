@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block titel %}Bank · HKA Tax{% endblock %}
+{% block inhalt %}
+<h1>Bank</h1>
+<p class="unter">Kontoauszug einlesen: Zahlungen werden offenen Rechnungen zugeordnet (ausgeziffert), alles andere wird als Buchung vorgeschlagen.
+Gebucht wird erst nach deiner Freigabe.</p>
+
+<form class="formular karte" method="post" action="/bank/import" enctype="multipart/form-data" style="margin-bottom:24px">
+  <div class="breit">
+    <label for="datei">Kontoauszug (CSV oder CAMT.053/XML aus dem Online-Banking)</label>
+    <input id="datei" type="file" name="datei" accept=".csv,.txt,.xml" required>
+  </div>
+  <div>
+    <label for="zeitraum">Zeitraum</label>
+    <select id="zeitraum" name="zeitraum">
+      <option value="vormonat" selected>Vormonat ({{ vormonat[5:7] }}/{{ vormonat[0:4] }})</option>
+      <option value="{{ heute_monat }}">Aktueller Monat</option>
+      <option value="alle">Alle Umsätze der Datei</option>
+    </select>
+  </div>
+  <div class="aktionen" style="margin:0;align-self:end">
+    <button class="primaer" type="submit">Einlesen</button>
+    <a href="/bank/beispiel.csv">Beispiel-Kontoauszug</a>
+  </div>
+</form>
+
+<h2 class="zwischen">Offene Rechnungen ({{ posten | length }})</h2>
+{% if not posten %}
+  <div class="karte leer" style="padding:24px">Keine offenen Rechnungen.</div>
+{% else %}
+<div class="karte tabelle-scroll" style="margin-bottom:24px">
+<table>
+  <tr><th>Datum</th><th>Beleg</th><th>Partner</th><th>Art</th><th class="zahl-z">Betrag</th><th></th></tr>
+  {% for p in posten %}
+  <tr>
+    <td>{{ p.datum | datum }}</td>
+    <td>{{ p.belegnr }}</td>
+    <td>{{ p.partner }}</td>
+    <td>{{ 'Wir zahlen' if p.art == 'eingang' else 'Kunde zahlt' }}</td>
+    <td class="zahl-z">{{ p.brutto_cent | euro }}</td>
+    <td>{% if p.vorschlag_status == 'offen' %}<span class="marke gelb">noch nicht freigegeben</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+
+<h2 class="zwischen">Eingelesene Umsätze</h2>
+{% if not umsaetze %}
+  <div class="karte leer" style="padding:24px">Noch kein Kontoauszug eingelesen.</div>
+{% else %}
+<div class="karte tabelle-scroll">
+<table>
+  <tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th class="zahl-z">Betrag</th><th>Zuordnung</th></tr>
+  {% for u in umsaetze %}
+  <tr>
+    <td>{{ u.datum | datum }}</td>
+    <td>{{ u.name or "–" }}</td>
+    <td class="etikett">{{ u.zweck[:70] }}{{ '…' if u.zweck | length > 70 }}</td>
+    <td class="zahl-z {{ 'minus' if u.betrag_cent < 0 }}">{{ u.betrag_cent | euro }}</td>
+    <td>
+      {% if u.zuordnung == 'bereits_erfasst' %}
+        <span class="marke gruen">schon erfasst: {{ u.beleg_nr }}</span>
+      {% elif u.zuordnung == 'ausgleich' %}
+        <span class="marke gruen">Rechnung {{ u.ausgleich_nr }}</span>
+      {% else %}
+        <span class="marke">neue Buchung</span>
+      {% endif %}
+      {% if u.status == 'offen' %}<a class="marke gelb" href="/pruefen" style="text-decoration:none">zu prüfen</a>
+      {% elif u.status == 'abgelehnt' %}<span class="marke">abgelehnt</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+{% endblock %}

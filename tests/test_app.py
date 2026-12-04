@@ -37,3 +37,22 @@ def test_beispieldaten(tmp_path):
     assert "8 Beispielbelege" in r.text
     for p in ("/", "/journal", "/konten"):
         assert c.get(p).status_code == 200
+
+
+def test_bankimport_mit_beispielen(tmp_path):
+    c = TestClient(create_app(tmp_path / "t.db"))
+    c.post("/beispieldaten")
+    # Offene Beispielbelege freigeben
+    seite = c.get("/pruefen").text
+    import re
+    ids = re.findall(r'name="auswahl" value="(\d+)"', seite)
+    c.post("/pruefen", data={"auswahl": ids})
+    csv = c.get("/bank/beispiel.csv").content
+    r = c.post("/bank/import", data={"zeitraum": "alle"}, files={"datei": ("auszug.csv", csv, "text/csv")})
+    assert r.status_code == 200
+    assert "7 Umsätze eingelesen" in r.text
+    assert "3 offenen Rechnungen zugeordnet" in r.text
+    assert "2 waren schon als Beleg erfasst" in r.text
+    assert "gleicht Rechnung 4711" in r.text
+    b = c.get("/bank").text
+    assert "schon erfasst" in b and "Rechnung AR-1001" in b
