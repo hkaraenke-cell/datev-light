@@ -2,6 +2,7 @@
 
 import csv
 import io
+import os
 import re
 import uuid
 from datetime import date
@@ -13,10 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import buchhaltung as bh
+from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
 from .db import db_pfad, verbinden
 from .skr04 import KONTEN, STEUERSCHLUESSEL, konto_name
 
 HIER = Path(__file__).parent
+MAX_DATEI = 20 * 1024 * 1024
 
 
 def create_app(db_datei: Path | str | None = None) -> FastAPI:
@@ -46,10 +49,100 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
     def uebersicht(request: Request):
         return seite(request, "uebersicht.html", k=bh.kennzahlen(con), aktiv="uebersicht")
 
-    # ---------- Beleg erfassen ----------
+    # ---------- Belege hochladen / erfassen ----------
+    erlaubte_endungen = BILD_ENDUNGEN | {".pdf"}
+
+    def ist_pdf(name: str | None) -> bool:
+        return bool(name and name.lower().endswith(".pdf"))
+
+    async def datei_ablegen(datei: UploadFile) -> str:
+        endung = Path(datei.filename or "").suffix.lower()
+        if endung not in erlaubte_endungen:
+            raise bh.Fehler(f"„{datei.filename}“: bitte ein PDF oder Foto (JPG, PNG …) hochladen.")
+        inhalt = await datei.read()
+        if len(inhalt) > MAX_DATEI:
+            raise bh.Fehler(f"„{datei.filename}“ ist größer als 20 MB.")
+        beleg_ordner.mkdir(parents=True, exist_ok=True)
+        sicher = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(datei.filename).name)[-80:]
+        ziel = beleg_ordner / f"{date.today():%Y%m%d}_{uuid.uuid4().hex[:8]}_{sicher}"
+        ziel.write_bytes(inhalt)
+        return ziel.name
+
+    def vorhandene_datei(name: str) -> str | None:
+        if not name:
+            return None
+        pfad = beleg_ordner / Path(name).name
+        return pfad.name if pfad.is_file() else None
+
+    def auslesen(name: str):
+        text, hinweis = text_aus_datei(beleg_ordner / name)
+        e = rechnung_auslesen(text, bh.bekannte_partner(con), os.environ.get("HKA_TAX_FIRMA", ""))
+        hinweise = ([hinweis] if hinweis else []) + e.hinweise
+        if text and e.leer:
+            hinweise.insert(0, "Aus dieser Datei konnten keine Rechnungsdaten erkannt werden.")
+        return e, hinweise
+
+    def werte_aus(e) -> dict:
+        return dict(
+            art="eingang", datum=e.datum or date.today().isoformat(), belegnr=e.belegnr, partner=e.partner,
+            beschreibung=e.beschreibung, betrag=bh.euro(e.brutto_cent).replace(" €", "") if e.brutto_cent else "",
+            zahlungsart=e.zahlungsart or "offen",
+            steuersatz="" if e.steuersatz is None else str(e.steuersatz),
+        )
+
     @app.get("/belege/neu", response_class=HTMLResponse)
     def beleg_form(request: Request):
-        return seite(request, "beleg_neu.html", heute=date.today().isoformat(), werte={}, aktiv="beleg")
+        return seite(request, "beleg_neu.html", heute=date.today().isoformat(), werte={}, aktiv="beleg",
+                     von_hand=request.query_params.get("von_hand") == "1")
+
+    @app.post("/belege/auslesen")
+    async def belege_auslesen(dateien: list[UploadFile] = File(...)):
+        """Ein oder mehrere Belege hochladen. Vollständig erkannte gehen direkt zur Prüfung,
+        bei den übrigen werden die fehlenden Angaben nachgefragt."""
+        dateien = [d for d in dateien if d.filename]
+        if not dateien:
+            return weiter("/belege/neu", fehler="Bitte eine Datei auswählen.")
+        fertig, nachtragen, fehler = 0, [], []
+        for d in dateien:
+            try:
+                name = await datei_ablegen(d)
+            except bh.Fehler as e:
+                fehler.append(str(e))
+                continue
+            e, hinweise = auslesen(name)
+            if not (e.datum and e.partner and e.brutto_cent and e.brutto_cent > 0):
+                nachtragen.append(name)
+                continue
+            try:
+                bh.beleg_anlegen(con, bh.BelegEingabe(
+                    e.belegnr, e.datum, "eingang", e.partner, e.beschreibung, e.brutto_cent,
+                    e.zahlungsart or "offen", name, e.steuersatz,
+                    ["Automatisch vom Beleg gelesen. Bitte kurz mit dem Beleg vergleichen."]
+                    + [h for h in hinweise if "Briefkopf" not in h]))
+                fertig += 1
+            except bh.Fehler:
+                nachtragen.append(name)
+        meldung = f"{fertig} Beleg(e) ausgelesen und zur Prüfung bereit." if fertig else ""
+        if nachtragen:
+            return weiter("/belege/nachtragen", dateien=",".join(nachtragen), meldung=meldung,
+                          fehler=" ".join(fehler))
+        if fertig:
+            return weiter("/pruefen", meldung=meldung, fehler=" ".join(fehler))
+        return weiter("/belege/neu", fehler=" ".join(fehler))
+
+    @app.get("/belege/nachtragen", response_class=HTMLResponse)
+    def beleg_nachtragen(request: Request, dateien: str = ""):
+        offen = [n for n in (vorhandene_datei(x) for x in dateien.split(",")) if n]
+        if not offen:
+            return weiter("/pruefen")
+        name, rest = offen[0], offen[1:]
+        e, hinweise = auslesen(name)
+        werte = werte_aus(e)
+        hinweise.insert(0, "Nicht alles konnte gelesen werden. Bitte die leeren Felder ergänzen."
+                        + (f" Danach folgen noch {len(rest)} weitere(r) Beleg(e)." if rest else ""))
+        return seite(request, "beleg_neu.html", heute=werte["datum"], werte=werte, aktiv="beleg",
+                     datei_name=name, ist_pdf=ist_pdf(name), erkannt=e, auslese_hinweise=hinweise,
+                     weitere=",".join(rest))
 
     @app.post("/belege/neu")
     async def beleg_speichern(
@@ -61,23 +154,66 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         beschreibung: str = Form(""),
         betrag: str = Form(...),
         zahlungsart: str = Form("offen"),
+        steuersatz: str = Form(""),
+        datei_gespeichert: str = Form(""),
+        weitere: str = Form(""),
         datei: UploadFile | None = File(None),
     ):
-        werte = dict(belegnr=belegnr, datum=datum, art=art, partner=partner,
-                     beschreibung=beschreibung, betrag=betrag, zahlungsart=zahlungsart)
+        werte = dict(belegnr=belegnr, datum=datum, art=art, partner=partner, beschreibung=beschreibung,
+                     betrag=betrag, zahlungsart=zahlungsart, steuersatz=steuersatz)
+        schon_da = vorhandene_datei(datei_gespeichert)
         try:
             cent = bh.parse_betrag(betrag)
-            gespeichert = None
+            gespeichert = schon_da
             if datei is not None and datei.filename:
-                beleg_ordner.mkdir(parents=True, exist_ok=True)
-                sicher = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(datei.filename).name)[-80:]
-                ziel = beleg_ordner / f"{date.today():%Y%m%d}_{uuid.uuid4().hex[:8]}_{sicher}"
-                ziel.write_bytes(await datei.read())
-                gespeichert = ziel.name
-            bh.beleg_anlegen(con, bh.BelegEingabe(belegnr, datum, art, partner, beschreibung, cent, zahlungsart, gespeichert))
+                gespeichert = await datei_ablegen(datei)
+            satz = int(steuersatz) if steuersatz.strip().isdigit() else None
+            bh.beleg_anlegen(con, bh.BelegEingabe(belegnr, datum, art, partner, beschreibung, cent,
+                                                  zahlungsart, gespeichert, satz))
         except bh.Fehler as e:
-            return seite(request, "beleg_neu.html", heute=datum, werte=werte, fehler=str(e), aktiv="beleg")
-        return weiter("/belege/neu", meldung="Beleg gespeichert. Der Buchungsvorschlag wartet auf deine Freigabe.")
+            return seite(request, "beleg_neu.html", heute=datum, werte=werte, fehler=str(e), aktiv="beleg",
+                         datei_name=schon_da, ist_pdf=ist_pdf(schon_da), von_hand=not schon_da, weitere=weitere)
+        meldung = "Beleg gespeichert. Der Buchungsvorschlag wartet auf deine Freigabe."
+        if weitere:
+            return weiter("/belege/nachtragen", dateien=weitere, meldung=meldung)
+        return weiter("/pruefen" if schon_da else "/belege/neu", meldung=meldung)
+
+    # ---------- Beleg korrigieren (vor der Freigabe) ----------
+    @app.get("/belege/{beleg_id}/bearbeiten", response_class=HTMLResponse)
+    def beleg_bearbeiten(request: Request, beleg_id: int):
+        try:
+            b = bh.beleg_laden(con, beleg_id)
+        except bh.Fehler as e:
+            return weiter("/pruefen", fehler=str(e))
+        satz = bh.satz_aus_bu(b["bu"])
+        werte = dict(belegnr="" if b["belegnr"] == "-" else b["belegnr"], datum=b["datum"], art=b["art"],
+                     partner=b["partner"], beschreibung=b["beschreibung"],
+                     betrag=bh.euro(b["brutto_cent"]).replace(" €", ""), zahlungsart=b["zahlungsart"],
+                     steuersatz="" if satz is None else str(satz))
+        return seite(request, "beleg_neu.html", heute=b["datum"], werte=werte, aktiv="pruefen",
+                     datei_name=b["datei"], ist_pdf=ist_pdf(b["datei"]), beleg_id=beleg_id)
+
+    @app.post("/belege/{beleg_id}/bearbeiten")
+    async def beleg_bearbeiten_speichern(
+        request: Request, beleg_id: int,
+        belegnr: str = Form(""), datum: str = Form(...), art: str = Form(...), partner: str = Form(...),
+        beschreibung: str = Form(""), betrag: str = Form(...), zahlungsart: str = Form("offen"),
+        steuersatz: str = Form(""),
+    ):
+        werte = dict(belegnr=belegnr, datum=datum, art=art, partner=partner, beschreibung=beschreibung,
+                     betrag=betrag, zahlungsart=zahlungsart, steuersatz=steuersatz)
+        try:
+            alt = bh.beleg_laden(con, beleg_id)
+            satz = int(steuersatz) if steuersatz.strip().isdigit() else None
+            bh.beleg_aendern(con, beleg_id, bh.BelegEingabe(
+                belegnr, datum, art, partner, beschreibung, bh.parse_betrag(betrag), zahlungsart,
+                alt["datei"], satz))
+        except bh.Fehler as e:
+            datei = con.execute("SELECT datei FROM belege WHERE id=?", (beleg_id,)).fetchone()
+            datei = datei[0] if datei else None
+            return seite(request, "beleg_neu.html", heute=datum, werte=werte, fehler=str(e), aktiv="pruefen",
+                         datei_name=datei, ist_pdf=ist_pdf(datei), beleg_id=beleg_id)
+        return weiter("/pruefen", meldung="Beleg korrigiert, der Vorschlag wurde neu berechnet.")
 
     @app.get("/belege/datei/{name}")
     def beleg_datei(name: str):

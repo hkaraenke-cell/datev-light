@@ -21,7 +21,14 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 
 ## Was die Version kann
 
-- **Beleg erfassen**: Eingangs- oder Ausgangsrechnung, Bruttobetrag, Bezahlung (offen, Bank, Kasse), optional PDF/Foto.
+- **Belege hochladen** (Startseite „Belege hochladen“): Rechnungen in die Upload-Fläche ziehen, auch mehrere auf einmal. Das Programm liest Datum, Rechnungsnummer, Lieferant, Brutto/Netto, USt-Satz, USt-IdNr. und Bezahlstatus aus und legt die Vorschläge direkt unter „Prüfen & freigeben“ ab.
+  - Fehlt etwas (z. B. bei Scans), fragt das Programm nur die fehlenden Angaben nach, mit dem Beleg daneben.
+  - Unter „Prüfen & freigeben“ lassen sich die Belegdaten vor der Freigabe korrigieren („Belegdaten korrigieren“).
+  - Bekannte Lieferanten aus früheren Belegen werden bevorzugt wiedererkannt.
+  - Prüfhinweise: Netto + Steuer ≠ Brutto, mehrere Steuersätze, Reverse-Charge, ausländische USt-IdNr., möglicher Doppelbeleg.
+  - Der USt-Satz vom Beleg korrigiert den Steuerschlüssel im Vorschlag (z. B. Hotel mit 19 % statt 7 %).
+  - Alles läuft lokal, keine Daten verlassen den Rechner.
+- **Beleg von Hand erfassen** (für Belege ohne Datei): Eingangs- oder Ausgangsrechnung, Bruttobetrag, Bezahlung (offen, Bank, Kasse), optional PDF/Foto.
 - **Buchungsvorschlag**: Soll, Haben, Steuerschlüssel und Buchungstext, mit Begründung und Sicherheit.
   - Stichwort-Regeln (Telekom → 6805 Telefon, Aral → 6530 Kfz, Hotel → 6650 mit 7 % …)
   - **Lernt aus Freigaben**: Was du für einen Lieferanten freigibst, wird beim nächsten Beleg vorgeschlagen.
@@ -30,6 +37,22 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 - **Journal**: festgeschriebene Buchungen, CSV-Export.
 - **Übersicht**: offene Vorschläge, gebuchte Vor- und Umsatzsteuer, vorläufige Zahllast.
 
+## Fotos und eingescannte PDFs (optional)
+
+Digitale PDF-Rechnungen werden ohne Zusatzinstallation gelesen. Für Fotos und Scans braucht es die Texterkennung Tesseract:
+
+```bash
+# macOS:   brew install tesseract tesseract-lang
+# Windows: Installer von https://github.com/UB-Mannheim/tesseract/wiki
+pip install pytesseract pypdfium2
+```
+
+Ohne Tesseract zeigt das Programm den Beleg trotzdem an, die Felder füllst du dann von Hand.
+
+Optional: `HKA_TAX_FIRMA="Deine Firma GmbH"` setzen, damit der eigene Firmenname nie als Lieferant erkannt wird.
+
+Beispielrechnungen zum Ausprobieren: `tests/beispiele/*.pdf`.
+
 ## Annahmen (bitte prüfen)
 
 - Kontenrahmen ist ein **Auszug aus SKR04** (`hka_tax/skr04.py`). Nummern mit der Steuerberatung abgleichen.
@@ -37,6 +60,8 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 - Ist-/Soll-Versteuerung, Reverse-Charge (§ 13b), innergemeinschaftliche Lieferungen und Bewirtungs-Aufteilung werden **noch nicht** automatisch gebucht, nur als Hinweis angezeigt.
 - Freigegebene Buchungen sind unveränderlich; Storno kommt in einer späteren Version.
 - Läuft lokal für eine Person, ohne Login.
+- Beim Auslesen wird nur **ein** Steuersatz pro Beleg übernommen; Rechnungen mit 7 % und 19 % gemischt bitte von Hand aufteilen.
+- Belegart (Eingang/Ausgang) wird nicht erkannt, Standard ist Eingangsrechnung.
 
 ## Aufbau
 
@@ -44,6 +69,7 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 |---|---|
 | `hka_tax/skr04.py` | Konten und Steuerschlüssel |
 | `hka_tax/vorschlag.py` | Regeln für Buchungsvorschläge |
+| `hka_tax/auslesen.py` | Belege auslesen (PDF-Text, optional OCR) |
 | `hka_tax/buchhaltung.py` | Fachlogik: Belege, Freigabe, Journalzeilen, Kennzahlen |
 | `hka_tax/db.py` | SQLite-Schema |
 | `hka_tax/app.py` | Weboberfläche (FastAPI + Jinja) |
