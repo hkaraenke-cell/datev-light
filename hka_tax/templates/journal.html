@@ -3,21 +3,65 @@
 {% block inhalt %}
 <h1>Journal</h1>
 <p class="unter">Alle freigegebenen Buchungen. Einträge werden nicht mehr verändert.
-<a href="/journal.csv">Als CSV exportieren</a></p>
+<a href="/journal.csv{{ '?' ~ csv_q if csv_q }}">{{ 'Auswahl' if gefiltert else 'Alles' }} als CSV exportieren</a></p>
+
+<form class="karte journal-filter keindruck" method="get" action="/journal">
+  <div>
+    <label for="konto">Konto</label>
+    <select id="konto" name="konto">
+      <option value="">Alle Konten</option>
+      {% for nr in konten %}<option value="{{ nr }}" {{ 'selected' if nr == konto }}>{{ nr }} {{ konto_name(nr) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="von">Von</label>
+    <input id="von" type="date" name="von" value="{{ von }}">
+  </div>
+  <div>
+    <label for="bis">Bis</label>
+    <input id="bis" type="date" name="bis" value="{{ bis }}">
+  </div>
+  <div class="filter-knoepfe">
+    <button type="submit" class="primaer">Filtern</button>
+    {% if gefiltert %}<a class="knopf" href="/journal">Zurücksetzen</a>{% endif %}
+  </div>
+  <div class="schnell breit">
+    <span class="etikett">Schnellwahl:</span>
+    {% for key, name in [("monat", "Dieser Monat"), ("vormonat", "Letzter Monat"), ("jahr", "Dieses Jahr")] %}
+    <a href="/journal?zeitraum={{ key }}{{ '&konto=' ~ konto if konto }}">{{ name }}</a>
+    {% endfor %}
+  </div>
+</form>
+
+{% if gefiltert %}
+<p class="etikett" style="margin:0 0 12px">
+  {{ buchungen | length }} Buchung{{ 'en' if buchungen | length != 1 }}
+  {% if konto %} mit Konto <strong>{{ konto }} {{ konto_name(konto) }}</strong>{% endif %}
+  {% if von or bis %} · Zeitraum {{ von | datum if von else 'Anfang' }} bis {{ bis | datum if bis else 'heute' }}{% endif %}
+</p>
+{% endif %}
+
+{% if summe %}
+<div class="raster" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr))">
+  <div class="karte"><div class="etikett">Soll auf {{ konto }}</div><div class="zahl">{{ summe.soll | euro }}</div></div>
+  <div class="karte"><div class="etikett">Haben auf {{ konto }}</div><div class="zahl">{{ summe.haben | euro }}</div></div>
+  <div class="karte"><div class="etikett">Saldo im Zeitraum</div><div class="zahl">{{ (summe.saldo if summe.saldo >= 0 else -summe.saldo) | euro }} <span class="etikett">{{ 'Soll' if summe.saldo >= 0 else 'Haben' }}</span></div></div>
+</div>
+{% endif %}
 
 {% if not buchungen %}
-  <div class="karte leer">Noch keine Buchungen freigegeben.</div>
+  <div class="karte leer">{{ 'Keine Buchungen für diese Auswahl.' if gefiltert else 'Noch keine Buchungen freigegeben.' }}</div>
 {% else %}
 <div class="karte tabelle-scroll">
 <table>
   <tr><th>Nr.</th><th>Datum</th><th>Beleg</th><th>Konto</th><th class="zahl-z">Soll</th><th class="zahl-z">Haben</th><th>Text</th></tr>
   {% for g in buchungen %}
     {% for z in g.zeilen %}
-    <tr class="{{ 'gruppe' if loop.first }}">
+    <tr class="{{ 'gruppe' if loop.first }} {{ 'treffer' if konto and z.konto == konto }}">
       <td>{{ g.nr if loop.first }}</td>
       <td>{{ g.datum | datum if loop.first }}</td>
       <td>{{ g.belegnr if loop.first }}</td>
-      <td>{{ z.konto }} <span class="etikett">{{ konto_name(z.konto) }}</span></td>
+      <td><a class="kontolink" href="/journal?konto={{ z.konto }}{{ '&von=' ~ von if von }}{{ '&bis=' ~ bis if bis }}" title="Nur dieses Konto zeigen">{{ z.konto }}</a> <span class="etikett">{{ konto_name(z.konto) }}</span></td>
       <td class="zahl-z">{{ z.soll_cent | euro if z.soll_cent }}</td>
       <td class="zahl-z">{{ z.haben_cent | euro if z.haben_cent }}</td>
       <td>{{ g.text if loop.first }}</td>
