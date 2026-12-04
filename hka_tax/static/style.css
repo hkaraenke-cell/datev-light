@@ -205,3 +205,14 @@ table.bwa td.minus { color: var(--rot); }
 table.bwa td.plus { color: var(--akzent); }
 table.bwa .erklaerung { display: block; font-size: 12px; font-weight: 400; color: var(--leise); }
 @media (max-width: 820px) { .bwa-kacheln { grid-template-columns: 1fr; } }
+
+/* ---------- Einstellungen & KI ---------- */
+.einst-raster { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.einst-raster h2 { font-size: 16px; margin: 0 0 10px; }
+.ki-status { padding: 8px 12px; border-radius: 8px; background: var(--warn-hell); color: var(--warn); font-size: 14px; }
+.ki-status.an { background: var(--akzent-hell); color: var(--akzent); }
+.schritte { margin: 0 0 10px; padding-left: 20px; line-height: 1.55; font-size: 14px; }
+.schritte li { margin-bottom: 6px; }
+.schalter label { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-bottom: 8px; }
+.schalter input { width: auto; }
+@media (max-width: 800px) { .einst-raster { grid-template-columns: 1fr; } }
