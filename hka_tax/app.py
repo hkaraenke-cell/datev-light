@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import buchhaltung as bh
+from . import ustva
 from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
 from .db import db_pfad, verbinden
 from .skr04 import KONTEN, STEUERSCHLUESSEL, konto_name
@@ -286,6 +287,20 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         return StreamingResponse(
             iter(["﻿" + puffer.getvalue()]), media_type="text/csv",
             headers={"Content-Disposition": "attachment; filename=journal.csv"})
+
+    # ---------- Umsatzsteuervoranmeldung ----------
+    @app.get("/ustva", response_class=HTMLResponse)
+    def ustva_seite(request: Request, art: str = "monat", jahr: str = "", monat: str = "", quartal: str = ""):
+        try:
+            zr = ustva.zeitraum_aus(art, jahr, quartal if art == "quartal" else monat)
+        except bh.Fehler as e:
+            zr, fehler = ustva.zeitraum_aus(art, None, None), str(e)
+        else:
+            fehler = ""
+        heute = date.today()
+        return seite(request, "ustva.html", va=ustva.berechnen(con, zr), zr=zr, aktiv="ustva",
+                     jahre=list(range(heute.year - 3, heute.year + 1)), MONATE=ustva.MONATE,
+                     QUARTALE=ustva.QUARTALE, **({"fehler": fehler} if fehler else {}))
 
     # ---------- Konten ----------
     @app.get("/konten", response_class=HTMLResponse)

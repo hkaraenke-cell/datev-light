@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block titel %}Umsatzsteuervoranmeldung · HKA Tax{% endblock %}
+{% block inhalt %}
+<h1>Umsatzsteuervoranmeldung</h1>
+<p class="unter">Die Werte für ELSTER, berechnet aus deinen freigegebenen Buchungen. Einfach Kennzahl für Kennzahl abtippen.</p>
+
+<form method="get" action="/ustva" class="karte zeitraum-wahl keindruck">
+  <div>
+    <label>Abgabe</label>
+    <div class="umschalter">
+      <label><input type="radio" name="art" value="monat" onchange="this.form.submit()" {{ 'checked' if zr.art == 'monat' }}> monatlich</label>
+      <label><input type="radio" name="art" value="quartal" onchange="this.form.submit()" {{ 'checked' if zr.art == 'quartal' }}> quartalsweise</label>
+    </div>
+  </div>
+  <div>
+    <label for="zeitraum">Zeitraum</label>
+    {% if zr.art == 'monat' %}
+    <select id="zeitraum" name="monat" onchange="this.form.submit()">
+      {% for m in MONATE %}<option value="{{ loop.index }}" {{ 'selected' if loop.index == zr.nr }}>{{ m }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <select id="zeitraum" name="quartal" onchange="this.form.submit()">
+      {% for q in QUARTALE %}<option value="{{ loop.index }}" {{ 'selected' if loop.index == zr.nr }}>{{ q }}</option>{% endfor %}
+    </select>
+    {% endif %}
+  </div>
+  <div>
+    <label for="jahr">Jahr</label>
+    <select id="jahr" name="jahr" onchange="this.form.submit()">
+      {% for j in jahre %}<option {{ 'selected' if j == zr.jahr }}>{{ j }}</option>{% endfor %}
+    </select>
+  </div>
+  <div><button type="submit" class="primaer">Anzeigen</button></div>
+</form>
+
+{% set z = va.vorauszahlung_cent %}
+<div class="raster">
+  <div class="karte">
+    <div class="etikett">{{ zr.name }} · {{ 'Zahllast ans Finanzamt' if z >= 0 else 'Erstattung vom Finanzamt' }}</div>
+    <div class="zahl {{ 'zahllast' if z > 0 else 'erstattung' }}">{{ (z if z >= 0 else -z) | euro }}</div>
+    <div class="etikett">Kennzahl 83 · Umsatzsteuer {{ va.umsatzsteuer_cent | euro }} − Vorsteuer {{ va.vorsteuer_cent | euro }}</div>
+  </div>
+  <div class="karte">
+    <div class="etikett">Abgeben und zahlen bis</div>
+    <div class="zahl">{{ zr.frist.isoformat() | datum }}</div>
+    <div class="etikett">Mit Dauerfristverlängerung einen Monat später.</div>
+  </div>
+  <div class="karte">
+    <div class="etikett">Berücksichtigte Buchungen</div>
+    <div class="zahl">{{ va.anzahl_buchungen }}</div>
+    <div class="etikett">freigegeben, Belegdatum im Zeitraum</div>
+  </div>
+</div>
+
+{% for h in va.hinweise %}<div class="hinweis gross">{{ h }}</div>{% endfor %}
+
+<div class="karte" style="margin-top:16px">
+  <h2>So trägst du es in ELSTER ein</h2>
+  <ol class="schritte">
+    <li>In „Mein ELSTER“ das Formular <strong>Umsatzsteuer-Voranmeldung {{ zr.jahr }}</strong> öffnen.</li>
+    <li>Als Voranmeldungszeitraum <strong>{{ zr.elster_zeitraum }}</strong> wählen.</li>
+    <li>Die Beträge unten in die gleichnamigen Kennzahlen eintragen. Alle anderen Felder leer lassen.</li>
+    <li>Am Ende zeigt ELSTER die Kennzahl 83 an. Sie sollte <strong>{{ z | euro }}</strong> sein.</li>
+  </ol>
+
+  <div class="tabelle-scroll">
+  <table class="ustva">
+    <tr><th>Kennzahl</th><th>Bezeichnung</th><th class="zahl-z">Bemessungsgrundlage<br><span class="klein-th">in ELSTER, volle Euro</span></th><th class="zahl-z">Steuer</th></tr>
+    {% set ns = namespace(abschnitt='') %}
+    {% for k in va.kennzahlen if k.automatisch and (k.befuellt or k.kz in ('81', '66')) %}
+      {% if k.abschnitt != ns.abschnitt %}{% set ns.abschnitt = k.abschnitt %}
+      <tr class="abschnitt"><td colspan="4">{{ k.abschnitt }}</td></tr>{% endif %}
+      <tr>
+        <td><span class="kz">{{ k.kz }}</span>{% if k.kz_steuer %} / <span class="kz">{{ k.kz_steuer }}</span>{% endif %}</td>
+        <td>{{ k.bezeichnung }}</td>
+        <td class="zahl-z eintragen">{% if k.bemessung_euro is not none %}{{ '{:,}'.format(k.bemessung_euro).replace(',', '.') }} €{% else %}<span class="leise">–</span>{% endif %}</td>
+        <td class="zahl-z">{% if k.satz is not none %}{{ k.steuer_elster_cent | euro }}<div class="leise klein-th">rechnet ELSTER selbst</div>{% else %}<span class="eintragen">{{ k.steuer_cent | euro }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    <tr class="abschnitt"><td colspan="4">Ergebnis</td></tr>
+    <tr class="summe">
+      <td><span class="kz">83</span></td>
+      <td>Verbleibende Umsatzsteuer-Vorauszahlung{{ ' (Minus = Erstattung)' if z < 0 }}</td>
+      <td></td>
+      <td class="zahl-z">{{ z | euro }}</td>
+    </tr>
+  </table>
+  </div>
+  {% if va.gebuchte_differenz_cent %}
+  <p class="leise klein">Hinweis: In der Buchhaltung ist {{ (va.umsatzsteuer_cent + va.gebuchte_differenz_cent) | euro }} Umsatzsteuer gebucht.
+  ELSTER rechnet mit vollen Euro, daher {{ va.gebuchte_differenz_cent | euro }} Rundungsunterschied. Das ist normal.</p>
+  {% endif %}
+  <p class="leise klein">Grün markierte Beträge tippst du ab. Nicht aufgeführte Kennzahlen sind in diesem Zeitraum 0 und bleiben leer.</p>
+
+  <details class="keindruck">
+    <summary>Weitere Kennzahlen, die das Programm noch nicht befüllt</summary>
+    <p class="leise klein">Diese Fälle erkennt das Programm noch nicht automatisch. Falls du solche Umsätze hattest, die Beträge bitte selbst ergänzen oder mit der Steuerberatung klären.</p>
+    <table class="mini">
+      {% for k in va.kennzahlen if not k.automatisch %}
+      <tr><td><span class="kz">{{ k.kz }}</span>{% if k.kz_steuer %} / <span class="kz">{{ k.kz_steuer }}</span>{% endif %}</td><td>{{ k.bezeichnung }}</td><td class="leise">{{ k.abschnitt }}</td></tr>
+      {% endfor %}
+    </table>
+  </details>
+</div>
+
+<div class="aktionen keindruck">
+  <button type="button" onclick="window.print()">Drucken / als PDF speichern</button>
+</div>
+
+<div class="karte ausblick keindruck">
+  <strong>Ausblick: direkt an ELSTER senden</strong>
+  <p class="leise" style="margin:4px 0 0">Später soll das Programm die Voranmeldung selbst übermitteln (über die ELSTER-Schnittstelle ERiC mit deinem ELSTER-Zertifikat). Bis dahin: abtippen, in ELSTER prüfen, absenden.</p>
+</div>
+
+<p class="leise klein">Annahmen: Soll-Versteuerung (maßgeblich ist das Rechnungsdatum, nicht der Zahlungseingang). Kennzahlen nach dem amtlichen Vordruck 2026.
+Keine Steuerberatung, bitte bei Unsicherheiten mit der Steuerberatung abstimmen.</p>
+{% endblock %}
