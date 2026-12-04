@@ -37,6 +37,7 @@ nav a.aktiv { background: var(--akzent-hell); color: var(--akzent); }
 
 main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
 h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: -0.01em; }
+h2.zwischen { font-size: 17px; margin: 8px 0 12px; }
 .unter { color: var(--leise); margin: 0 0 24px; }
 
 .karte { background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius); padding: 20px; }
@@ -90,6 +91,11 @@ button.gefahr { color: var(--rot); }
 .check { padding-top: 4px; }
 .check input { width: 18px; height: 18px; }
 .kontoname { font-size: 12px; color: var(--leise); margin-top: 3px; min-height: 16px; }
+
+.marke { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--bg); border: 1px solid var(--linie); color: var(--leise); margin-top: 6px; }
+.marke.gruen { background: var(--akzent-hell); border-color: transparent; color: var(--akzent); }
+.marke.gelb { background: var(--warn-hell); border-color: transparent; color: var(--warn); }
+td.minus { color: var(--rot); }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--linie); }

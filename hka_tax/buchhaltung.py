@@ -108,8 +108,8 @@ def _pruefen(b: BelegEingabe) -> None:
         raise Fehler("Bitte ein gültiges Datum angeben.")
 
 
-def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe) -> int:
-    """Speichert den Beleg und erzeugt sofort einen Buchungsvorschlag."""
+def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe, vorschlag: bool = True) -> int:
+    """Speichert den Beleg und erzeugt (standardmäßig) sofort einen Buchungsvorschlag."""
     _pruefen(b)
     doppel = moegliche_doppel(con, b)
     cur = con.execute(
@@ -119,6 +119,8 @@ def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe) -> int:
          b.brutto_cent, b.zahlungsart, b.datei),
     )
     beleg_id = cur.lastrowid
+    if not vorschlag:
+        return beleg_id  # z. B. Kontoauszug mit Ausgleichs-Vorschlag, den bank.py selbst anlegt
     _vorschlag_erzeugen(con, beleg_id, b, doppel)
     con.commit()
     return beleg_id
@@ -128,7 +130,8 @@ def beleg_laden(con: sqlite3.Connection, beleg_id: int) -> dict:
     """Beleg mit seinem offenen Vorschlag (nur offene Belege sind änderbar)."""
     r = con.execute(
         "SELECT b.*, v.bu FROM belege b JOIN vorschlaege v ON v.beleg_id = b.id"
-        " WHERE b.id=? AND v.status='offen'", (beleg_id,)).fetchone()
+        " WHERE b.id=? AND v.status='offen'"
+        "   AND NOT EXISTS (SELECT 1 FROM bankumsaetze u WHERE u.beleg_id = b.id)", (beleg_id,)).fetchone()
     if not r:
         raise Fehler("Beleg nicht gefunden oder schon geprüft.")
     return dict(r)
@@ -252,6 +255,9 @@ def freigeben(con: sqlite3.Connection, vid: int) -> int:
     )
     con.execute("UPDATE vorschlaege SET status='freigegeben', geprueft_am=datetime('now') WHERE id=?", (vid,))
 
+    if v["ausgleich_beleg_id"] is not None:
+        return nr  # Zahlungsausgleich: nichts zu lernen
+
     # Lernen: Sachkonto (nicht das Gegenkonto) für diesen Partner merken.
     sachkonto = v["soll"] if v["art"] == "eingang" else v["haben"]
     con.execute(
@@ -277,8 +283,11 @@ def ablehnen(con: sqlite3.Connection, vid: int) -> None:
 
 def offene_vorschlaege(con: sqlite3.Connection) -> list[dict]:
     rows = con.execute(
-        "SELECT v.*, b.datum, b.belegnr, b.partner, b.beschreibung, b.brutto_cent, b.art, b.zahlungsart, b.datei"
+        "SELECT v.*, b.datum, b.belegnr, b.partner, b.beschreibung, b.brutto_cent, b.art, b.zahlungsart, b.datei,"
+        "       EXISTS (SELECT 1 FROM bankumsaetze u WHERE u.beleg_id = b.id) AS aus_bank,"
+        "       ob.belegnr AS ausgleich_nr, ob.datum AS ausgleich_datum"
         " FROM vorschlaege v JOIN belege b ON b.id = v.beleg_id"
+        " LEFT JOIN belege ob ON ob.id = v.ausgleich_beleg_id"
         " WHERE v.status='offen' ORDER BY b.datum, v.id"
     ).fetchall()
     ergebnis = []

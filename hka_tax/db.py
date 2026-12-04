@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS buchungen (
     text          TEXT NOT NULL
 );
 
+-- Importierte Bankumsätze (Kontoauszug). schluessel verhindert doppelten Import.
+CREATE TABLE IF NOT EXISTS bankumsaetze (
+    id            INTEGER PRIMARY KEY,
+    schluessel    TEXT NOT NULL UNIQUE,
+    datum         TEXT NOT NULL,
+    betrag_cent   INTEGER NOT NULL,             -- negativ = Abgang
+    name          TEXT NOT NULL DEFAULT '',
+    zweck         TEXT NOT NULL DEFAULT '',
+    iban          TEXT NOT NULL DEFAULT '',
+    beleg_id      INTEGER REFERENCES belege(id),
+    zuordnung     TEXT NOT NULL DEFAULT 'vorschlag',  -- vorschlag | ausgleich | bereits_erfasst
+    importiert_am TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Was beim Freigeben gelernt wurde: Partner -> Konto/Steuerschlüssel.
 CREATE TABLE IF NOT EXISTS lernregeln (
     art           TEXT NOT NULL,
@@ -74,4 +88,14 @@ def verbinden(pfad: Path | None = None) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
+    _migrieren(con)
     return con
+
+
+def _migrieren(con: sqlite3.Connection) -> None:
+    """Ergänzt Spalten in bestehenden Datenbanken älterer Versionen."""
+    spalten = {r["name"] for r in con.execute("PRAGMA table_info(vorschlaege)")}
+    if "ausgleich_beleg_id" not in spalten:
+        # Gesetzt, wenn der Vorschlag eine offene Rechnung ausgleicht (Ausziffern).
+        con.execute("ALTER TABLE vorschlaege ADD COLUMN ausgleich_beleg_id INTEGER REFERENCES belege(id)")
+        con.commit()

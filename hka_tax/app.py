@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from . import bank
 from . import buchhaltung as bh
 from . import ustva
 from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
@@ -269,6 +270,41 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         meldung = f"{len(ok)} Buchung(en) freigegeben und ins Journal geschrieben." if ok else ""
         return weiter("/pruefen", meldung=meldung, fehler=" ".join(fehler))
 
+    # ---------- Bank ----------
+    @app.get("/bank", response_class=HTMLResponse)
+    def bank_seite(request: Request):
+        return seite(request, "bank.html", aktiv="bank", vormonat=bank.vormonat(), heute_monat=f"{date.today():%Y-%m}",
+                     posten=bank.offene_posten(con), umsaetze=bank.letzte_umsaetze(con))
+
+    @app.post("/bank/import")
+    async def bank_import(datei: UploadFile = File(...), zeitraum: str = Form("vormonat")):
+        daten = await datei.read()
+        if not daten:
+            return weiter("/bank", fehler="Bitte eine Kontoauszug-Datei auswählen.")
+        monat = bank.vormonat() if zeitraum == "vormonat" else (zeitraum if re.fullmatch(r"\d{4}-\d{2}", zeitraum) else None)
+        try:
+            umsaetze = bank.lies_datei(datei.filename or "", daten)
+            erg = bank.importieren(con, umsaetze, monat)
+        except bh.Fehler as e:
+            con.rollback()
+            return weiter("/bank", fehler=str(e))
+        teile = [f"{erg.neu} Umsätze eingelesen"]
+        if erg.zugeordnet:
+            teile.append(f"{erg.zugeordnet} offenen Rechnungen zugeordnet")
+        if erg.bereits_erfasst:
+            teile.append(f"{erg.bereits_erfasst} waren schon als Beleg erfasst")
+        if erg.doppelt:
+            teile.append(f"{erg.doppelt} schon früher importiert")
+        if erg.ausserhalb:
+            teile.append(f"{erg.ausserhalb} außerhalb des Zeitraums übersprungen")
+        ziel = "/pruefen" if erg.neu - erg.bereits_erfasst > 0 else "/bank"
+        return weiter(ziel, meldung=", ".join(teile) + ".")
+
+    @app.get("/bank/beispiel.csv")
+    def bank_beispiel():
+        return StreamingResponse(iter([BEISPIEL_KONTOAUSZUG().encode("cp1252")]), media_type="text/csv",
+                                 headers={"Content-Disposition": "attachment; filename=beispiel-kontoauszug.csv"})
+
     # ---------- Journal ----------
     @app.get("/journal", response_class=HTMLResponse)
     def journal(request: Request):
@@ -330,3 +366,21 @@ BEISPIELE = [
     ("X-1", f"{_m}-14", "eingang", "Hausmeister Krause", "Sonstiges", 4000, "bank"),
 ]
 
+
+def BEISPIEL_KONTOAUSZUG() -> str:
+    """Passt zu den Beispielbelegen: zeigt Ausziffern, „schon erfasst“ und neue Buchungen."""
+    m = date.today()
+    d = lambda tag: f"{tag:02d}.{m.month:02d}.{m.year}"
+    zeilen = [
+        "Kontoauszug Geschäftskonto;DE00 1234 5678 9012 3456 78",
+        "",
+        "Buchungstag;Valutadatum;Beguenstigter/Zahlungspflichtiger;Verwendungszweck;Betrag;Waehrung",
+        f"{d(2)};{d(2)};Telekom Deutschland GmbH;Rechnung RE-2024-118 Mobilfunk;-59,49;EUR",
+        f"{d(9)};{d(9)};Büro Schmidt KG;Rechnung 4711;-119,00;EUR",
+        f"{d(10)};{d(10)};Hotel Adler;Übernachtung;-128,40;EUR",
+        f"{d(15)};{d(15)};Kanzlei Weber;Honorar 2024-77;-357,00;EUR",
+        f"{d(20)};{d(20)};Müller Maschinenbau GmbH;AR-1001 Beratung;5.950,00;EUR",
+        f"{d(28)};{d(28)};;Kontoführungsentgelt;-9,90;EUR",
+        f"{d(28)};{d(28)};Stadtwerke Musterstadt;Abschlag Strom;-85,00;EUR",
+    ]
+    return "\r\n".join(zeilen) + "\r\n"
