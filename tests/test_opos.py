@@ -52,3 +52,26 @@ def test_bankzahlung_gleicht_aus(tmp_path):
     assert "Alles bezahlt" in c.get("/opos").text  # AR-1001 ausgeglichen
     assert "4711" not in c.get("/opos?liste=kreditoren").text
     assert 'href="/opos"' in c.get("/").text  # im Menü
+
+
+def test_fehlende_belege(tmp_path):
+    c = TestClient(create_app(tmp_path / "t.db"))
+    c.post("/beispieldaten")
+    ids = re.findall(r'name="auswahl" value="(\d+)"', c.get("/pruefen").text)
+    c.post("/pruefen", data={"auswahl": ids})
+    assert "ohne Beleg" not in c.get("/").text  # noch kein Bankimport
+    c.post("/bank/import", data={"zeitraum": "alle"},
+           files={"datei": ("auszug.csv", c.get("/bank/beispiel.csv").content, "text/csv")})
+    s = c.get("/").text
+    n = int(re.search(r"(\d+) Bankbuchung", s).group(1))
+    assert n == 7  # Beispielbelege haben keine Dateien
+    ziele = re.findall(r'action="/belege/(\d+)/datei"', s)
+    r = c.post(f"/belege/{ziele[0]}/datei", files={"datei": ("rechnung.pdf", b"%PDF-1.4 test", "application/pdf")})
+    assert r.status_code == 200 and "Beleg angehängt" in r.text
+    assert f"{n - 1} Bankbuchung" in r.text
+    r = c.post(f"/belege/{ziele[1]}/ohne-beleg", data={"grund": ""})
+    assert "kurz angeben" in r.text
+    r = c.post(f"/belege/{ziele[1]}/ohne-beleg", data={"grund": "Bankgebühr"})
+    assert f"{n - 2} Bankbuchung" in r.text
+    r = c.post("/belege/1/datei", files={"datei": ("x.exe", b"MZ", "application/octet-stream")})
+    assert "PDF oder Foto" in r.text

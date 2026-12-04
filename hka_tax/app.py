@@ -56,7 +56,26 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
             bwa_monat = ""
         return seite(request, "uebersicht.html", k=bh.kennzahlen(con), aktiv="uebersicht",
                      b=bwa.berechnen(con, bwa_monat or None), bwa_monate=monate,
-                     anteil=bwa.anteil, monat_name=bwa.monat_name)
+                     anteil=bwa.anteil, monat_name=bwa.monat_name, fehlend=bank.fehlende_belege(con))
+
+    @app.post("/belege/{beleg_id}/datei")
+    async def beleg_datei_anhaengen(beleg_id: int, datei: UploadFile = File(...)):
+        try:
+            if not datei.filename:
+                raise bh.Fehler("Bitte eine Datei auswählen.")
+            bank.datei_anhaengen(con, beleg_id, await datei_ablegen(datei))
+        except bh.Fehler as e:
+            return weiter("/", fehler=str(e))
+        return RedirectResponse("/?meldung=Beleg+angeh%C3%A4ngt.#fehlende-belege", status_code=303)
+
+    @app.post("/belege/{beleg_id}/ohne-beleg")
+    def beleg_verzicht(beleg_id: int, grund: str = Form("")):
+        try:
+            bank.ohne_beleg(con, beleg_id, grund)
+        except bh.Fehler as e:
+            return weiter("/", fehler=str(e))
+        return RedirectResponse("/?meldung=Als+%E2%80%9Ekein+Beleg+n%C3%B6tig%E2%80%9C+vermerkt.#fehlende-belege",
+                                status_code=303)
 
     # ---------- Belege hochladen / erfassen ----------
     erlaubte_endungen = BILD_ENDUNGEN | {".pdf"}
