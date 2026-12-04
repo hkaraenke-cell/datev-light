@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block inhalt %}
+<h1>Übersicht</h1>
+<p class="unter">Laufende Buchhaltung nach SKR04. Belege erfassen, Vorschläge prüfen, freigeben.</p>
+
+<div class="raster">
+  <a class="karte" href="/pruefen" style="text-decoration:none;color:inherit">
+    <div class="etikett">Warten auf Freigabe</div>
+    <div class="zahl">{{ k.offen }}</div>
+  </a>
+  <div class="karte">
+    <div class="etikett">Freigegebene Buchungen</div>
+    <div class="zahl">{{ k.freigegeben }}</div>
+  </div>
+  <div class="karte">
+    <div class="etikett">Vorsteuer (gebucht)</div>
+    <div class="zahl">{{ k.vorsteuer | euro }}</div>
+  </div>
+  <div class="karte">
+    <div class="etikett">Umsatzsteuer (gebucht)</div>
+    <div class="zahl">{{ k.umsatzsteuer | euro }}</div>
+  </div>
+</div>
+
+<div class="karte" style="margin-bottom:24px">
+  <div class="etikett">Vorläufige Zahllast (Umsatzsteuer − Vorsteuer), alle freigegebenen Buchungen</div>
+  <div class="zahl">{{ k.zahllast | euro }}</div>
+  <p class="etikett" style="margin:8px 0 0">Nur eine Vorschau. Die UStVA nach Monat/Quartal mit Kennzahlen kommt im nächsten Schritt.</p>
+</div>
+
+<div class="aktionen">
+  <a class="knopf primaer" href="/belege/neu">Beleg erfassen</a>
+  <a class="knopf" href="/pruefen">Vorschläge prüfen</a>
+  {% if k.offen + k.freigegeben + k.abgelehnt == 0 %}
+  <form method="post" action="/beispieldaten" style="margin:0">
+    <button type="submit">Beispielbelege laden</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

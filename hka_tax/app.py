@@ -1,0 +1,181 @@
+"""Weboberfläche (FastAPI + Jinja-Templates, kein JavaScript-Build nötig)."""
+
+import csv
+import io
+import re
+import uuid
+from datetime import date
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import buchhaltung as bh
+from .db import db_pfad, verbinden
+from .skr04 import KONTEN, STEUERSCHLUESSEL, konto_name
+
+HIER = Path(__file__).parent
+
+
+def create_app(db_datei: Path | str | None = None) -> FastAPI:
+    app = FastAPI(title="HKA Tax")
+    con = verbinden(Path(db_datei) if db_datei else None)
+    beleg_ordner = (Path(db_datei) if db_datei and str(db_datei) != ":memory:" else db_pfad()).parent / "belege"
+
+    app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
+    tpl = Jinja2Templates(directory=HIER / "templates")
+    tpl.env.filters["euro"] = bh.euro
+    tpl.env.filters["datum"] = lambda iso: f"{iso[8:10]}.{iso[5:7]}.{iso[0:4]}" if iso else ""
+    tpl.env.globals.update(KONTEN=KONTEN, STEUERSCHLUESSEL=STEUERSCHLUESSEL, konto_name=konto_name)
+
+    def seite(request: Request, name: str, **ctx):
+        ctx.setdefault("meldung", request.query_params.get("meldung", ""))
+        ctx.setdefault("fehler", request.query_params.get("fehler", ""))
+        ctx["offen_anzahl"] = bh.kennzahlen(con)["offen"]
+        return tpl.TemplateResponse(request, name, ctx)
+
+    def weiter(url: str, **params) -> RedirectResponse:
+        from urllib.parse import urlencode
+        q = urlencode({k: v for k, v in params.items() if v})
+        return RedirectResponse(f"{url}?{q}" if q else url, status_code=303)
+
+    # ---------- Übersicht ----------
+    @app.get("/", response_class=HTMLResponse)
+    def uebersicht(request: Request):
+        return seite(request, "uebersicht.html", k=bh.kennzahlen(con), aktiv="uebersicht")
+
+    # ---------- Beleg erfassen ----------
+    @app.get("/belege/neu", response_class=HTMLResponse)
+    def beleg_form(request: Request):
+        return seite(request, "beleg_neu.html", heute=date.today().isoformat(), werte={}, aktiv="beleg")
+
+    @app.post("/belege/neu")
+    async def beleg_speichern(
+        request: Request,
+        belegnr: str = Form(""),
+        datum: str = Form(...),
+        art: str = Form(...),
+        partner: str = Form(...),
+        beschreibung: str = Form(""),
+        betrag: str = Form(...),
+        zahlungsart: str = Form("offen"),
+        datei: UploadFile | None = File(None),
+    ):
+        werte = dict(belegnr=belegnr, datum=datum, art=art, partner=partner,
+                     beschreibung=beschreibung, betrag=betrag, zahlungsart=zahlungsart)
+        try:
+            cent = bh.parse_betrag(betrag)
+            gespeichert = None
+            if datei is not None and datei.filename:
+                beleg_ordner.mkdir(parents=True, exist_ok=True)
+                sicher = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(datei.filename).name)[-80:]
+                ziel = beleg_ordner / f"{date.today():%Y%m%d}_{uuid.uuid4().hex[:8]}_{sicher}"
+                ziel.write_bytes(await datei.read())
+                gespeichert = ziel.name
+            bh.beleg_anlegen(con, bh.BelegEingabe(belegnr, datum, art, partner, beschreibung, cent, zahlungsart, gespeichert))
+        except bh.Fehler as e:
+            return seite(request, "beleg_neu.html", heute=datum, werte=werte, fehler=str(e), aktiv="beleg")
+        return weiter("/belege/neu", meldung="Beleg gespeichert. Der Buchungsvorschlag wartet auf deine Freigabe.")
+
+    @app.get("/belege/datei/{name}")
+    def beleg_datei(name: str):
+        pfad = (beleg_ordner / Path(name).name).resolve()
+        if not pfad.is_file() or pfad.parent != beleg_ordner.resolve():
+            return HTMLResponse("Datei nicht gefunden", status_code=404)
+        return FileResponse(pfad)
+
+    # ---------- Review ----------
+    @app.get("/pruefen", response_class=HTMLResponse)
+    def pruefen(request: Request):
+        return seite(request, "pruefen.html", vorschlaege=bh.offene_vorschlaege(con), aktiv="pruefen")
+
+    @app.post("/pruefen")
+    async def pruefen_absenden(request: Request):
+        form = await request.form()
+        ids = [int(i) for i in form.getlist("auswahl")]
+        if form.get("einzeln"):
+            ids = [int(form["einzeln"])]
+        abgelehnt = form.get("ablehnen")
+
+        # Änderungen an allen offenen Zeilen übernehmen (auch wenn nicht ausgewählt).
+        for key in form.keys():
+            if key.startswith("soll_"):
+                vid = int(key[5:])
+                try:
+                    bh.vorschlag_aendern(con, vid, form[f"soll_{vid}"], form[f"haben_{vid}"],
+                                         form.get(f"bu_{vid}", ""), form.get(f"text_{vid}", ""))
+                except bh.Fehler:
+                    pass
+        con.commit()
+
+        if abgelehnt:
+            try:
+                bh.ablehnen(con, int(abgelehnt))
+                con.commit()
+                return weiter("/pruefen", meldung="Vorschlag abgelehnt.")
+            except bh.Fehler as e:
+                return weiter("/pruefen", fehler=str(e))
+
+        if not ids:
+            return weiter("/pruefen", meldung="Änderungen gespeichert.")
+
+        ok, fehler = [], []
+        for vid in ids:
+            try:
+                ok.append(bh.freigeben(con, vid))
+                con.commit()
+            except bh.Fehler as e:
+                con.rollback()
+                fehler.append(str(e))
+        meldung = f"{len(ok)} Buchung(en) freigegeben und ins Journal geschrieben." if ok else ""
+        return weiter("/pruefen", meldung=meldung, fehler=" ".join(fehler))
+
+    # ---------- Journal ----------
+    @app.get("/journal", response_class=HTMLResponse)
+    def journal(request: Request):
+        return seite(request, "journal.html", buchungen=bh.journal(con), aktiv="journal")
+
+    @app.get("/journal.csv")
+    def journal_csv():
+        puffer = io.StringIO()
+        w = csv.writer(puffer, delimiter=";")
+        w.writerow(["Buchungsnr", "Datum", "Belegnr", "Konto", "Kontoname", "Soll", "Haben", "Text"])
+        for g in reversed(bh.journal(con)):
+            for z in g["zeilen"]:
+                w.writerow([g["nr"], z["datum"], z["belegnr"], z["konto"], konto_name(z["konto"]),
+                            f"{z['soll_cent']/100:.2f}".replace(".", ","),
+                            f"{z['haben_cent']/100:.2f}".replace(".", ","), z["text"]])
+        return StreamingResponse(
+            iter(["﻿" + puffer.getvalue()]), media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=journal.csv"})
+
+    # ---------- Konten ----------
+    @app.get("/konten", response_class=HTMLResponse)
+    def konten(request: Request):
+        return seite(request, "konten.html", aktiv="konten")
+
+    # ---------- Beispieldaten ----------
+    @app.post("/beispieldaten")
+    def beispieldaten():
+        for b in BEISPIELE:
+            bh.beleg_anlegen(con, bh.BelegEingabe(*b))
+        return weiter("/pruefen", meldung=f"{len(BEISPIELE)} Beispielbelege angelegt.")
+
+    app.state.con = con
+    return app
+
+
+_m = f"{date.today():%Y-%m}"
+BEISPIELE = [
+    ("RE-2024-118", f"{_m}-02", "eingang", "Telekom Deutschland GmbH", "Mobilfunk Rechnung", 5949, "bank"),
+    ("4711", f"{_m}-03", "eingang", "Büro Schmidt KG", "Toner und Papier", 11900, "offen"),
+    ("A-889", f"{_m}-05", "eingang", "Aral Tankstelle", "Diesel", 8450, "kasse"),
+    ("2024-77", f"{_m}-06", "eingang", "Kanzlei Weber Steuerberater", "Lohnbuchhaltung Oktober", 35700, "offen"),
+    ("INV-3391", f"{_m}-08", "eingang", "Adobe Systems Software Ireland", "Creative Cloud Abo", 7139, "bank"),
+    ("H-5531", f"{_m}-10", "eingang", "Hotel Adler", "Übernachtung Messe", 12840, "bank"),
+    ("AR-1001", f"{_m}-12", "ausgang", "Müller Maschinenbau GmbH", "Beratungsleistung November", 595000, "offen"),
+    ("X-1", f"{_m}-14", "eingang", "Hausmeister Krause", "Sonstiges", 4000, "bank"),
+]
+

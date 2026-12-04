@@ -1,0 +1,237 @@
+"""Fachlogik: Belege erfassen, Vorschläge erzeugen, freigeben, Journal."""
+
+import re
+import sqlite3
+from dataclasses import dataclass
+
+from .skr04 import KONTEN, STEUERSCHLUESSEL
+from .vorschlag import partner_schluessel, schlage_vor
+
+
+class Fehler(ValueError):
+    """Fachlicher Fehler, der dem Nutzer angezeigt wird."""
+
+
+# ---------- Geldbeträge ----------
+
+def parse_betrag(text: str) -> int:
+    """'1.234,56' / '1234,56' / '1234.56' / '12' -> Cent."""
+    t = text.strip().replace("€", "").replace(" ", "")
+    if not t:
+        raise Fehler("Bitte einen Betrag angeben.")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", t):
+        t = t.replace(".", "")
+    try:
+        wert = round(float(t) * 100)
+    except ValueError:
+        raise Fehler(f"„{text}“ ist kein gültiger Betrag.") from None
+    if wert <= 0:
+        raise Fehler("Der Betrag muss größer als 0 sein.")
+    return wert
+
+
+def euro(cent: int | None) -> str:
+    if cent is None:
+        return ""
+    vz = "-" if cent < 0 else ""
+    cent = abs(cent)
+    ganz = f"{cent // 100:,}".replace(",", ".")
+    return f"{vz}{ganz},{cent % 100:02d} €"
+
+
+def steuer_aufteilen(brutto_cent: int, satz: int) -> tuple[int, int]:
+    """Brutto -> (netto, steuer), kaufmännisch gerundet."""
+    if satz == 0:
+        return brutto_cent, 0
+    netto = round(brutto_cent * 100 / (100 + satz))
+    return netto, brutto_cent - netto
+
+
+# ---------- Belege ----------
+
+@dataclass
+class BelegEingabe:
+    belegnr: str
+    datum: str
+    art: str
+    partner: str
+    beschreibung: str
+    brutto_cent: int
+    zahlungsart: str
+    datei: str | None = None
+
+
+def beleg_anlegen(con: sqlite3.Connection, b: BelegEingabe) -> int:
+    """Speichert den Beleg und erzeugt sofort einen Buchungsvorschlag."""
+    if b.art not in ("eingang", "ausgang"):
+        raise Fehler("Unbekannte Belegart.")
+    if b.zahlungsart not in ("offen", "bank", "kasse"):
+        raise Fehler("Unbekannte Zahlungsart.")
+    if not b.partner.strip():
+        raise Fehler("Bitte Lieferant bzw. Kunde angeben.")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", b.datum):
+        raise Fehler("Bitte ein gültiges Datum angeben.")
+
+    cur = con.execute(
+        "INSERT INTO belege (belegnr, datum, art, partner, beschreibung, brutto_cent, zahlungsart, datei)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (b.belegnr.strip() or "-", b.datum, b.art, b.partner.strip(), b.beschreibung.strip(),
+         b.brutto_cent, b.zahlungsart, b.datei),
+    )
+    beleg_id = cur.lastrowid
+
+    gelernt = con.execute(
+        "SELECT konto, bu, anzahl FROM lernregeln WHERE art=? AND partner_key=?",
+        (b.art, partner_schluessel(b.partner)),
+    ).fetchone()
+    v = schlage_vor(b.art, b.partner, b.beschreibung, b.zahlungsart, dict(gelernt) if gelernt else None)
+    con.execute(
+        "INSERT INTO vorschlaege (beleg_id, soll, haben, bu, buchungstext, begruendung, hinweise, sicherheit)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (beleg_id, v.soll, v.haben, v.bu, v.buchungstext, v.begruendung, "\n".join(v.hinweise), v.sicherheit),
+    )
+    con.commit()
+    return beleg_id
+
+
+# ---------- Buchungszeilen ----------
+
+@dataclass
+class Zeile:
+    konto: str
+    soll_cent: int
+    haben_cent: int
+
+
+def zeilen_berechnen(soll: str, haben: str, bu: str, brutto_cent: int) -> list[Zeile]:
+    """Zerlegt einen Buchungssatz (Brutto, Soll, Haben, BU) in Journalzeilen.
+
+    Beispiel Eingangsrechnung 119 € Bürobedarf, BU 9:
+      Soll 6815  100,00   Soll 1406  19,00   Haben 3300  119,00
+    """
+    for nr in (soll, haben):
+        if nr not in KONTEN:
+            raise Fehler(f"Konto {nr} ist im Kontenrahmen nicht angelegt.")
+    if soll == haben:
+        raise Fehler("Soll- und Haben-Konto dürfen nicht gleich sein.")
+    sk = STEUERSCHLUESSEL.get(bu)
+    if sk is None:
+        raise Fehler(f"Steuerschlüssel „{bu}“ ist unbekannt.")
+
+    netto, steuer = steuer_aufteilen(brutto_cent, sk.satz)
+    if sk.seite == "soll":
+        zeilen = [Zeile(soll, netto, 0), Zeile(sk.steuerkonto, steuer, 0), Zeile(haben, 0, brutto_cent)]
+    elif sk.seite == "haben":
+        zeilen = [Zeile(soll, brutto_cent, 0), Zeile(haben, 0, netto), Zeile(sk.steuerkonto, 0, steuer)]
+    else:
+        zeilen = [Zeile(soll, brutto_cent, 0), Zeile(haben, 0, brutto_cent)]
+    return [z for z in zeilen if z.soll_cent or z.haben_cent]
+
+
+# ---------- Review / Freigabe ----------
+
+def vorschlag_aendern(con: sqlite3.Connection, vid: int, soll: str, haben: str, bu: str, text: str) -> None:
+    row = con.execute("SELECT status FROM vorschlaege WHERE id=?", (vid,)).fetchone()
+    if not row:
+        raise Fehler("Vorschlag nicht gefunden.")
+    if row["status"] != "offen":
+        raise Fehler("Bereits geprüfte Vorschläge können nicht mehr geändert werden.")
+    con.execute(
+        "UPDATE vorschlaege SET soll=?, haben=?, bu=?, buchungstext=? WHERE id=?",
+        (soll.strip(), haben.strip(), bu.strip(), text.strip()[:60], vid),
+    )
+
+
+def freigeben(con: sqlite3.Connection, vid: int) -> int:
+    """Schreibt den Vorschlag ins Journal fest. Gibt die Buchungsnummer zurück."""
+    v = con.execute(
+        "SELECT v.*, b.datum, b.belegnr, b.brutto_cent, b.art, b.partner"
+        " FROM vorschlaege v JOIN belege b ON b.id = v.beleg_id WHERE v.id=?",
+        (vid,),
+    ).fetchone()
+    if not v:
+        raise Fehler("Vorschlag nicht gefunden.")
+    if v["status"] != "offen":
+        raise Fehler("Dieser Vorschlag wurde bereits geprüft.")
+
+    zeilen = zeilen_berechnen(v["soll"], v["haben"], v["bu"], v["brutto_cent"])
+    nr = con.execute("SELECT COALESCE(MAX(buchungsnr), 0) + 1 FROM buchungen").fetchone()[0]
+    con.executemany(
+        "INSERT INTO buchungen (buchungsnr, vorschlag_id, datum, belegnr, konto, soll_cent, haben_cent, text)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        [(nr, vid, v["datum"], v["belegnr"], z.konto, z.soll_cent, z.haben_cent, v["buchungstext"]) for z in zeilen],
+    )
+    con.execute("UPDATE vorschlaege SET status='freigegeben', geprueft_am=datetime('now') WHERE id=?", (vid,))
+
+    # Lernen: Sachkonto (nicht das Gegenkonto) für diesen Partner merken.
+    sachkonto = v["soll"] if v["art"] == "eingang" else v["haben"]
+    con.execute(
+        "INSERT INTO lernregeln (art, partner_key, konto, bu, anzahl) VALUES (?,?,?,?,1)"
+        " ON CONFLICT(art, partner_key) DO UPDATE SET"
+        "   anzahl = CASE WHEN konto=excluded.konto AND bu=excluded.bu THEN anzahl+1 ELSE 1 END,"
+        "   konto = excluded.konto, bu = excluded.bu",
+        (v["art"], partner_schluessel(v["partner"]), sachkonto, v["bu"]),
+    )
+    return nr
+
+
+def ablehnen(con: sqlite3.Connection, vid: int) -> None:
+    n = con.execute(
+        "UPDATE vorschlaege SET status='abgelehnt', geprueft_am=datetime('now') WHERE id=? AND status='offen'",
+        (vid,),
+    ).rowcount
+    if not n:
+        raise Fehler("Vorschlag nicht gefunden oder bereits geprüft.")
+
+
+# ---------- Auswertungen ----------
+
+def offene_vorschlaege(con: sqlite3.Connection) -> list[dict]:
+    rows = con.execute(
+        "SELECT v.*, b.datum, b.belegnr, b.partner, b.beschreibung, b.brutto_cent, b.art, b.zahlungsart, b.datei"
+        " FROM vorschlaege v JOIN belege b ON b.id = v.beleg_id"
+        " WHERE v.status='offen' ORDER BY b.datum, v.id"
+    ).fetchall()
+    ergebnis = []
+    for r in rows:
+        d = dict(r)
+        d["hinweise"] = [h for h in d["hinweise"].split("\n") if h]
+        try:
+            d["zeilen"] = zeilen_berechnen(d["soll"], d["haben"], d["bu"], d["brutto_cent"])
+            d["fehler"] = ""
+        except Fehler as e:
+            d["zeilen"], d["fehler"] = [], str(e)
+        ergebnis.append(d)
+    return ergebnis
+
+
+def journal(con: sqlite3.Connection) -> list[dict]:
+    """Buchungen gruppiert nach Buchungsnummer, neueste zuerst."""
+    rows = con.execute("SELECT * FROM buchungen ORDER BY buchungsnr DESC, id").fetchall()
+    gruppen: dict[int, dict] = {}
+    for r in rows:
+        g = gruppen.setdefault(r["buchungsnr"], {
+            "nr": r["buchungsnr"], "datum": r["datum"], "belegnr": r["belegnr"], "text": r["text"], "zeilen": []})
+        g["zeilen"].append(dict(r))
+    return list(gruppen.values())
+
+
+def kennzahlen(con: sqlite3.Connection) -> dict:
+    def saldo(konten: tuple[str, ...], seite: str) -> int:
+        q = f"SELECT COALESCE(SUM(soll_cent - haben_cent), 0) FROM buchungen WHERE konto IN ({','.join('?'*len(konten))})"
+        s = con.execute(q, konten).fetchone()[0]
+        return s if seite == "soll" else -s
+
+    status = dict(con.execute("SELECT status, COUNT(*) FROM vorschlaege GROUP BY status").fetchall())
+    vorsteuer = saldo(("1401", "1406"), "soll")
+    umsatzsteuer = saldo(("3801", "3806"), "haben")
+    return {
+        "offen": status.get("offen", 0),
+        "freigegeben": status.get("freigegeben", 0),
+        "abgelehnt": status.get("abgelehnt", 0),
+        "vorsteuer": vorsteuer,
+        "umsatzsteuer": umsatzsteuer,
+        "zahllast": umsatzsteuer - vorsteuer,
+    }
