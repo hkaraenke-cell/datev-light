@@ -99,3 +99,6 @@ def _migrieren(con: sqlite3.Connection) -> None:
         # Gesetzt, wenn der Vorschlag eine offene Rechnung ausgleicht (Ausziffern).
         con.execute("ALTER TABLE vorschlaege ADD COLUMN ausgleich_beleg_id INTEGER REFERENCES belege(id)")
         con.commit()
+
+    from . import lohn
+    lohn.einrichten(con)

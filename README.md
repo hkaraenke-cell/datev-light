@@ -42,6 +42,17 @@ Für eine leere Testdatenbank: `HKA_TAX_DB=daten/test.db python -m hka_tax`.
 - **Journal**: festgeschriebene Buchungen, CSV-Export.
 - **Übersicht**: offene Vorschläge, gebuchte Vor- und Umsatzsteuer, vorläufige Zahllast.
 
+## Lohn (erste Version, bitte von einem Lohnprofi prüfen lassen)
+
+Menü-Gruppe **Lohn**:
+
+- **Mitarbeiter**: Stammdaten (Steuerklasse, Kinderfreibeträge, Kirchensteuer, Krankenkasse und Zusatzbeitrag, Bruttogehalt). Arten: sozialversicherungspflichtig, Minijob (bis 603 €), Gesellschafter-Geschäftsführer (SV-frei, private oder freiwillige KV mit steuerfreiem Zuschuss).
+- **Lohnabrechnung**: Monat wählen, Vorschau prüfen, abrechnen. Je Mitarbeiter entsteht eine Lohnabrechnung als PDF (hängt als Beleg an der Buchung) und eine Lohnbuchung nach SKR04 unter „Prüfen & freigeben“ (6020/6024/6035 an 3720/3730/3740, Arbeitgeberanteile 6110).
+- **Lohnsteuer & SV-Beiträge**: Werte der Lohnsteuer-Anmeldung zum Abtippen in ELSTER (Kz 86, 42, 49, 61, 62, 83) und Beiträge je Krankenkasse bzw. Minijob-Zentrale mit Fälligkeiten.
+
+Rechenwerte 2026: Lohnsteuer nach dem amtlichen Programmablaufplan 2026 (`hka_tax/lohnsteuer.py`), Beitragsbemessungsgrenzen KV/PV 5.812,50 € und RV/ALV 8.450 € im Monat, Insolvenzgeldumlage 0,15 %, Minijob-Grenze 603 €, Übergangsbereich bis 2.000 €.
+Annahmen und Grenzen stehen oben in `hka_tax/lohn.py` (u. a. keine Einmalzahlungen, Sachbezüge, Teilmonate). Elektronische Meldungen (DEÜV, Beitragsnachweise, Lohnsteuer-Anmeldung über ELSTER) gibt es noch nicht.
+
 ## Fotos und eingescannte PDFs (optional)
 
 Digitale PDF-Rechnungen werden ohne Zusatzinstallation gelesen. Für Fotos und Scans braucht es die Texterkennung Tesseract:
