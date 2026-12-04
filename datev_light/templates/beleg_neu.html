@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block titel %}Beleg erfassen · DATEV Light{% endblock %}
+{% block inhalt %}
+<h1>Beleg erfassen</h1>
+<p class="unter">Nach dem Speichern schlägt das Programm einen Buchungssatz vor. Gebucht wird erst, wenn du ihn freigibst.</p>
+
+<form class="formular karte" method="post" enctype="multipart/form-data">
+  <div class="breit">
+    <label>Belegart</label>
+    <div class="umschalter">
+      <label><input type="radio" name="art" value="eingang" {{ 'checked' if werte.get('art', 'eingang') == 'eingang' }}> Eingangsrechnung (Kosten)</label>
+      <label><input type="radio" name="art" value="ausgang" {{ 'checked' if werte.get('art') == 'ausgang' }}> Ausgangsrechnung (Erlös)</label>
+    </div>
+  </div>
+
+  <div>
+    <label for="datum">Belegdatum</label>
+    <input id="datum" type="date" name="datum" value="{{ werte.get('datum', heute) }}" required>
+  </div>
+  <div>
+    <label for="belegnr">Belegnummer</label>
+    <input id="belegnr" name="belegnr" value="{{ werte.get('belegnr', '') }}" placeholder="z. B. RE-2024-118">
+  </div>
+
+  <div class="breit">
+    <label for="partner">Lieferant bzw. Kunde</label>
+    <input id="partner" name="partner" value="{{ werte.get('partner', '') }}" placeholder="z. B. Telekom Deutschland GmbH" required>
+  </div>
+  <div class="breit">
+    <label for="beschreibung">Was wurde gekauft / verkauft?</label>
+    <input id="beschreibung" name="beschreibung" value="{{ werte.get('beschreibung', '') }}" placeholder="z. B. Mobilfunk November">
+  </div>
+
+  <div>
+    <label for="betrag">Bruttobetrag (inkl. USt)</label>
+    <input id="betrag" name="betrag" inputmode="decimal" value="{{ werte.get('betrag', '') }}" placeholder="119,00" required>
+  </div>
+  <div>
+    <label for="zahlungsart">Bezahlung</label>
+    <select id="zahlungsart" name="zahlungsart">
+      {% for wert, text in [('offen', 'Noch offen (Rechnung)'), ('bank', 'Bereits per Bank bezahlt'), ('kasse', 'Bar aus der Kasse')] %}
+      <option value="{{ wert }}" {{ 'selected' if werte.get('zahlungsart', 'offen') == wert }}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="breit">
+    <label for="datei">Beleg-Datei (PDF oder Foto, optional)</label>
+    <input id="datei" type="file" name="datei" accept=".pdf,image/*">
+  </div>
+
+  <div class="breit aktionen" style="margin:4px 0 0">
+    <button class="primaer" type="submit">Speichern und Vorschlag erstellen</button>
+  </div>
+</form>
+{% endblock %}

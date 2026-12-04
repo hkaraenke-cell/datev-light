@@ -1,0 +1,72 @@
+"""SQLite-Datenbank. Eine Datei, keine Server-Installation nötig."""
+
+import os
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS belege (
+    id            INTEGER PRIMARY KEY,
+    belegnr       TEXT NOT NULL,
+    datum         TEXT NOT NULL,               -- ISO yyyy-mm-dd
+    art           TEXT NOT NULL CHECK (art IN ('eingang','ausgang')),
+    partner       TEXT NOT NULL,
+    beschreibung  TEXT NOT NULL DEFAULT '',
+    brutto_cent   INTEGER NOT NULL CHECK (brutto_cent > 0),
+    zahlungsart   TEXT NOT NULL CHECK (zahlungsart IN ('offen','bank','kasse')),
+    datei         TEXT,
+    erstellt_am   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS vorschlaege (
+    id            INTEGER PRIMARY KEY,
+    beleg_id      INTEGER NOT NULL REFERENCES belege(id),
+    soll          TEXT NOT NULL,
+    haben         TEXT NOT NULL,
+    bu            TEXT NOT NULL DEFAULT '',
+    buchungstext  TEXT NOT NULL,
+    begruendung   TEXT NOT NULL,
+    hinweise      TEXT NOT NULL DEFAULT '',    -- zeilenweise getrennt
+    sicherheit    INTEGER NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','freigegeben','abgelehnt')),
+    geprueft_am   TEXT
+);
+
+-- Journal: festgeschriebene Buchungszeilen. Werden nie geändert, nur ergänzt.
+CREATE TABLE IF NOT EXISTS buchungen (
+    id            INTEGER PRIMARY KEY,
+    buchungsnr    INTEGER NOT NULL,
+    vorschlag_id  INTEGER NOT NULL REFERENCES vorschlaege(id),
+    datum         TEXT NOT NULL,
+    belegnr       TEXT NOT NULL,
+    konto         TEXT NOT NULL,
+    soll_cent     INTEGER NOT NULL DEFAULT 0,
+    haben_cent    INTEGER NOT NULL DEFAULT 0,
+    text          TEXT NOT NULL
+);
+
+-- Was beim Freigeben gelernt wurde: Partner -> Konto/Steuerschlüssel.
+CREATE TABLE IF NOT EXISTS lernregeln (
+    art           TEXT NOT NULL,
+    partner_key   TEXT NOT NULL,
+    konto         TEXT NOT NULL,
+    bu            TEXT NOT NULL,
+    anzahl        INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (art, partner_key)
+);
+"""
+
+
+def db_pfad() -> Path:
+    return Path(os.environ.get("DATEV_LIGHT_DB", "daten/datev_light.db"))
+
+
+def verbinden(pfad: Path | None = None) -> sqlite3.Connection:
+    pfad = pfad or db_pfad()
+    if str(pfad) != ":memory:":
+        Path(pfad).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(pfad, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    con.executescript(SCHEMA)
+    return con

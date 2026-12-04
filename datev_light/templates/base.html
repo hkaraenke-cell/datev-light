@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titel %}DATEV Light{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="kopf">
+  <a class="logo" href="/">DATEV <span>Light</span></a>
+  <nav>
+    <a href="/" class="{{ 'aktiv' if aktiv == 'uebersicht' }}">Übersicht</a>
+    <a href="/belege/neu" class="{{ 'aktiv' if aktiv == 'beleg' }}">Beleg erfassen</a>
+    <a href="/pruefen" class="{{ 'aktiv' if aktiv == 'pruefen' }}">Prüfen &amp; freigeben{% if offen_anzahl %}<span class="badge">{{ offen_anzahl }}</span>{% endif %}</a>
+    <a href="/journal" class="{{ 'aktiv' if aktiv == 'journal' }}">Journal</a>
+    <a href="/konten" class="{{ 'aktiv' if aktiv == 'konten' }}">Konten</a>
+  </nav>
+</header>
+<main>
+  {% if meldung %}<div class="meldung">{{ meldung }}</div>{% endif %}
+  {% if fehler %}<div class="fehler">{{ fehler }}</div>{% endif %}
+  {% block inhalt %}{% endblock %}
+</main>
+</body>
+</html>

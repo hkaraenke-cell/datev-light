@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titel %}Konten · DATEV Light{% endblock %}
+{% block inhalt %}
+<h1>Konten (SKR04, Auszug)</h1>
+<p class="unter">Diese Konten kennt das Programm. Weitere Konten werden in <code>datev_light/skr04.py</code> ergänzt.</p>
+<div class="raster" style="grid-template-columns: 1fr 1fr; align-items:start">
+  <div class="karte tabelle-scroll">
+    <table>
+      <tr><th>Konto</th><th>Bezeichnung</th></tr>
+      {% for nr, k in KONTEN.items() %}<tr><td>{{ nr }}</td><td>{{ k.name }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div class="karte">
+    <table>
+      <tr><th>Schlüssel</th><th>Bedeutung</th><th>Steuerkonto</th></tr>
+      {% for code, s in STEUERSCHLUESSEL.items() if code %}
+      <tr><td>{{ code }}</td><td>{{ s.name }}</td><td>{{ s.steuerkonto }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

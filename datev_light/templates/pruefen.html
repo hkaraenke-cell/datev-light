@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block titel %}Prüfen & freigeben · DATEV Light{% endblock %}
+{% block inhalt %}
+<h1>Prüfen &amp; freigeben</h1>
+<p class="unter">Jeder Vorschlag zeigt, warum er so gebucht würde. Konten und Steuerschlüssel kannst du vor der Freigabe ändern.
+Freigegebene Buchungen stehen fest im Journal.</p>
+
+{% if not vorschlaege %}
+  <div class="karte leer">
+    Alles erledigt. Keine offenen Vorschläge.<br><br>
+    <a class="knopf primaer" href="/belege/neu">Beleg erfassen</a>
+  </div>
+{% else %}
+<datalist id="konten">
+  {% for nr, k in KONTEN.items() %}<option value="{{ nr }}">{{ k.name }}</option>{% endfor %}
+</datalist>
+
+<form method="post">
+  <div class="aktionen">
+    <label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:500">
+      <input type="checkbox" style="width:18px;height:18px" onclick="document.querySelectorAll('input[name=auswahl]').forEach(c => c.checked = this.checked)">
+      Alle auswählen
+    </label>
+    <button class="primaer" type="submit">Ausgewählte freigeben</button>
+    <button type="submit" name="nur_speichern" value="1">Änderungen speichern</button>
+  </div>
+
+  {% for v in vorschlaege %}
+  <div class="karte vorschlag">
+    <div class="check"><input type="checkbox" name="auswahl" value="{{ v.id }}" aria-label="Auswählen"></div>
+
+    <div class="beleg">
+      <h3>{{ v.partner }}</h3>
+      <div class="meta">
+        {{ v.datum | datum }} · Beleg {{ v.belegnr }} ·
+        {{ 'Eingangsrechnung' if v.art == 'eingang' else 'Ausgangsrechnung' }} ·
+        {{ {'offen': 'offen', 'bank': 'per Bank bezahlt', 'kasse': 'bar bezahlt'}[v.zahlungsart] }}
+      </div>
+      {% if v.beschreibung %}<div class="meta">{{ v.beschreibung }}</div>{% endif %}
+      <div class="betrag">{{ v.brutto_cent | euro }}</div>
+      {% if v.datei %}<div class="meta"><a href="/belege/datei/{{ v.datei }}" target="_blank">Beleg ansehen</a></div>{% endif %}
+
+      {% set stufe = 'hoch' if v.sicherheit >= 70 else ('mittel' if v.sicherheit >= 50 else 'niedrig') %}
+      <div class="sicherheit">
+        <span class="balken {{ stufe }}"><i style="width: {{ v.sicherheit }}%"></i></span>
+        Sicherheit {{ v.sicherheit }} % · {{ v.begruendung }}
+      </div>
+      {% for h in v.hinweise %}<div class="hinweis">{{ h }}</div>{% endfor %}
+    </div>
+
+    <div class="buchung">
+      <div class="felder">
+        <div>
+          <label>Soll</label>
+          <input name="soll_{{ v.id }}" value="{{ v.soll }}" list="konten" inputmode="numeric">
+          <div class="kontoname">{{ konto_name(v.soll) }}</div>
+        </div>
+        <div>
+          <label>Haben</label>
+          <input name="haben_{{ v.id }}" value="{{ v.haben }}" list="konten" inputmode="numeric">
+          <div class="kontoname">{{ konto_name(v.haben) }}</div>
+        </div>
+        <div>
+          <label>Steuer</label>
+          <select name="bu_{{ v.id }}">
+            {% for code, s in STEUERSCHLUESSEL.items() %}
+            <option value="{{ code }}" {{ 'selected' if code == v.bu }}>{{ (code ~ ' · ') if code }}{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="breit">
+          <label>Buchungstext</label>
+          <input name="text_{{ v.id }}" value="{{ v.buchungstext }}" maxlength="60">
+        </div>
+      </div>
+
+      {% if v.fehler %}
+        <div class="fehler" style="margin:10px 0 0">{{ v.fehler }}</div>
+      {% else %}
+      <table class="mini" style="margin-top:10px">
+        <tr><th>Konto</th><th class="zahl-z">Soll</th><th class="zahl-z">Haben</th></tr>
+        {% for z in v.zeilen %}
+        <tr>
+          <td>{{ z.konto }} <span class="etikett">{{ konto_name(z.konto) }}</span></td>
+          <td class="zahl-z">{{ z.soll_cent | euro if z.soll_cent }}</td>
+          <td class="zahl-z">{{ z.haben_cent | euro if z.haben_cent }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% endif %}
+
+      <div class="aktionen" style="margin:12px 0 0">
+        <button class="primaer klein" type="submit" name="einzeln" value="{{ v.id }}">Freigeben</button>
+        <button class="klein gefahr" type="submit" name="ablehnen" value="{{ v.id }}">Ablehnen</button>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</form>
+{% endif %}
+{% endblock %}
