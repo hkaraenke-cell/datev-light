@@ -5,7 +5,7 @@ import io
 import os
 import re
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -332,16 +332,43 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
                                  headers={"Content-Disposition": "attachment; filename=beispiel-kontoauszug.csv"})
 
     # ---------- Journal ----------
+    def journal_filter(konto: str, von: str, bis: str, zeitraum: str) -> tuple[str, str, str]:
+        heute = date.today()
+        if zeitraum == "monat":
+            naechster = date(heute.year + heute.month // 12, heute.month % 12 + 1, 1)
+            von, bis = f"{heute:%Y-%m}-01", (naechster - timedelta(days=1)).isoformat()
+        elif zeitraum == "vormonat":
+            vm = bank.vormonat(heute)
+            von, bis = f"{vm}-01", (date(heute.year, heute.month, 1) - timedelta(days=1)).isoformat()
+        elif zeitraum == "jahr":
+            von, bis = f"{heute.year}-01-01", f"{heute.year}-12-31"
+        iso = re.compile(r"\d{4}-\d{2}-\d{2}")
+        von = von if iso.fullmatch(von) else ""
+        bis = bis if iso.fullmatch(bis) else ""
+        konto = konto if konto.isdigit() else ""
+        return konto, von, bis
+
     @app.get("/journal", response_class=HTMLResponse)
-    def journal(request: Request):
-        return seite(request, "journal.html", buchungen=bh.journal(con), aktiv="journal")
+    def journal(request: Request, konto: str = "", von: str = "", bis: str = "", zeitraum: str = ""):
+        konto, von, bis = journal_filter(konto, von, bis, zeitraum)
+        buchungen = bh.journal(con, konto, von, bis)
+        summe = None
+        if konto:
+            zeilen = [z for g in buchungen for z in g["zeilen"] if z["konto"] == konto]
+            soll, haben = sum(z["soll_cent"] for z in zeilen), sum(z["haben_cent"] for z in zeilen)
+            summe = dict(soll=soll, haben=haben, saldo=soll - haben)
+        from urllib.parse import urlencode
+        q = urlencode({k: v for k, v in dict(konto=konto, von=von, bis=bis).items() if v})
+        return seite(request, "journal.html", buchungen=buchungen, aktiv="journal", konto=konto, von=von, bis=bis,
+                     summe=summe, konten=bh.gebuchte_konten(con), csv_q=q, gefiltert=bool(q))
 
     @app.get("/journal.csv")
-    def journal_csv():
+    def journal_csv(konto: str = "", von: str = "", bis: str = "", zeitraum: str = ""):
+        konto, von, bis = journal_filter(konto, von, bis, zeitraum)
         puffer = io.StringIO()
         w = csv.writer(puffer, delimiter=";")
         w.writerow(["Buchungsnr", "Datum", "Belegnr", "Konto", "Kontoname", "Soll", "Haben", "Text"])
-        for g in reversed(bh.journal(con)):
+        for g in reversed(bh.journal(con, konto, von, bis)):
             for z in g["zeilen"]:
                 w.writerow([g["nr"], z["datum"], z["belegnr"], z["konto"], konto_name(z["konto"]),
                             f"{z['soll_cent']/100:.2f}".replace(".", ","),
