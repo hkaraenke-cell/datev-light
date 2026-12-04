@@ -56,3 +56,23 @@ def test_bankimport_mit_beispielen(tmp_path):
     assert "gleicht Rechnung 4711" in r.text
     b = c.get("/bank").text
     assert "schon erfasst" in b and "Rechnung AR-1001" in b
+
+
+def test_menue_gruppen(tmp_path):
+    c = TestClient(create_app(tmp_path / "t.db"))
+    s = c.get("/konten").text
+    assert "Buchhaltung" in s and "Allgemein" in s
+    # Konten steht in der Gruppe Allgemein, nicht bei der Buchhaltung
+    assert s.index('menue-titel">Allgemein') < s.index('href="/konten"')
+    assert s.index('href="/journal"') < s.index('menue-titel">Allgemein')
+
+
+def test_bwa_auf_uebersicht(tmp_path):
+    import re
+    c = TestClient(create_app(tmp_path / "t.db"))
+    assert "Noch keine freigegebenen Buchungen" in c.get("/").text
+    c.post("/beispieldaten")
+    ids = re.findall(r'name="auswahl" value="(\d+)"', c.get("/pruefen").text)
+    c.post("/pruefen", data={"auswahl": ids})
+    s = c.get("/").text
+    assert "Rohertrag" in s and "Betriebsergebnis" in s and "% Umsatz" in s

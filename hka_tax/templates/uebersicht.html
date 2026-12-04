@@ -37,4 +37,63 @@
   </form>
   {% endif %}
 </div>
+
+<section class="karte" id="bwa" style="margin-top:28px">
+  <div class="bwa-kopf">
+    <div>
+      <h2>Wie läuft das Geschäft? (BWA)</h2>
+      <div class="etikett">Kurzfristige Erfolgsrechnung aus den freigegebenen Buchungen, nach Belegdatum</div>
+    </div>
+    {% if bwa_monate %}
+    <form method="get" action="/#bwa">
+      <label for="bwa_monat" style="margin:0">Monat</label>
+      <select name="bwa_monat" id="bwa_monat" onchange="this.form.submit()">
+        {% for m in bwa_monate %}<option value="{{ m }}" {{ 'selected' if m == b.monat }}>{{ monat_name(m) }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit" class="klein">Zeigen</button></noscript>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if not b.hat_daten %}
+  <p class="leer" style="padding:28px 12px">Noch keine freigegebenen Buchungen auf Umsatz- oder Kostenkonten. Sobald Sie Buchungen freigeben, erscheint hier die BWA.</p>
+  {% else %}
+  {% set umsatz = b.zeilen[0] %}
+  {% set roh = b.zeilen | selectattr('schluessel', 'equalto', 'rohertrag') | first %}
+  {% set erg = b.zeilen | last %}
+  <div class="bwa-kacheln">
+    <div class="karte"><div class="etikett">Umsatz {{ b.monat_name }}</div><div class="zahl">{{ umsatz.monat | euro }}</div></div>
+    <div class="karte"><div class="etikett">Rohertrag {{ b.monat_name }}</div><div class="zahl">{{ roh.monat | euro }}</div></div>
+    <div class="karte"><div class="etikett">Ergebnis {{ b.monat_name }}</div><div class="zahl {{ 'zahllast' if erg.monat < 0 else 'erstattung' }}">{{ erg.monat | euro }}</div></div>
+  </div>
+  <div class="tabelle-scroll">
+  <table class="bwa">
+    <tr>
+      <th></th>
+      <th class="zahl-z">{{ b.monat_name }}</th>
+      <th class="zahl-z">% Umsatz</th>
+      <th class="zahl-z">Jan – {{ b.monat_name }}</th>
+      <th class="zahl-z">% Umsatz</th>
+    </tr>
+    {% for z in b.zeilen %}
+    <tr class="{{ z.art }}">
+      <td>{{ z.name }}{% if z.erklaerung %}<span class="erklaerung">{{ z.erklaerung }}</span>{% endif %}</td>
+      <td class="zahl-z {{ 'minus' if z.art != 'posten' and z.monat < 0 }}">{{ z.monat | euro }}</td>
+      <td class="zahl-z leise">{{ anteil(z.monat, umsatz.monat) }}</td>
+      <td class="zahl-z {{ 'minus' if z.art != 'posten' and z.jahr < 0 }}">{{ z.jahr | euro }}</td>
+      <td class="zahl-z leise">{{ anteil(z.jahr, umsatz.jahr) }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  <details>
+    <summary>Wie wird gerechnet?</summary>
+    <p class="etikett">Zuordnung nach SKR04-Kontenbereichen (Annahme, bitte mit der Steuerberatung abgleichen):
+      Umsatzerlöse 4000–4799, sonstige Erträge 4800–4999, Material/Wareneinsatz 5000–5999, Personal 6000–6199,
+      Abschreibungen 6200–6299, Raumkosten 6305–6349, sonstige Kosten 6300 und 6350–6999, Zinsen und Sonstiges 7000–7599.
+      Ertragsteuern (7600–7699) sind nicht abgezogen. Beträge netto, ohne Umsatzsteuer.
+      Abgrenzungen, Bestandsveränderungen und nicht gebuchte Abschreibungen fehlen, daher ist die BWA eine Orientierung und kein Abschluss.</p>
+  </details>
+  {% endif %}
+</section>
 {% endblock %}
