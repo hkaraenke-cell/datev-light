@@ -63,6 +63,7 @@ class BelegEingabe:
     datei: str | None = None
     steuersatz: int | None = None   # vom Beleg abgelesener USt-Satz (19, 7, 0), falls bekannt
     hinweise: list[str] = field(default_factory=list)  # z. B. Hinweise vom Auslesen
+    ki: object | None = None   # ki.KiVorschlag: Kontovorschlag der KI (falls genutzt)
 
 
 # Steuersatz laut Beleg -> passender Steuerschlüssel
@@ -159,6 +160,7 @@ def _vorschlag_erzeugen(con: sqlite3.Connection, beleg_id: int, b: BelegEingabe,
         (b.art, partner_schluessel(b.partner)),
     ).fetchone()
     v = schlage_vor(b.art, b.partner, b.beschreibung, b.zahlungsart, dict(gelernt) if gelernt else None)
+    _ki_einarbeiten(v, b, gelernt is not None)
 
     # Steuersatz vom Beleg hat Vorrang vor Stichwort-Regel bzw. Gelerntem.
     if b.steuersatz is not None and b.steuersatz in BU_FUER_SATZ[b.art]:
@@ -184,6 +186,29 @@ def _vorschlag_erzeugen(con: sqlite3.Connection, beleg_id: int, b: BelegEingabe,
         " VALUES (?,?,?,?,?,?,?,?)",
         (beleg_id, v.soll, v.haben, v.bu, v.buchungstext, v.begruendung, "\n".join(v.hinweise), v.sicherheit),
     )
+
+
+def _ki_einarbeiten(v, b: BelegEingabe, gelernt: bool) -> None:
+    """Kontovorschlag der KI übernehmen. Was du selbst schon freigegeben hast (gelernt), hat Vorrang."""
+    k = b.ki
+    if k is None or not getattr(k, "konto", "") or k.konto not in KONTEN or getattr(k, "art", b.art) != b.art:
+        return
+    sachkonto = v.soll if b.art == "eingang" else v.haben
+    if gelernt:
+        if k.konto != sachkonto:
+            v.hinweise.append(f"Die KI hätte {k.konto} vorgeschlagen: {k.begruendung}")
+        return
+    if k.konto != sachkonto:
+        # Stichwort-Hinweise passen dann nicht mehr; Reverse-Charge-Warnung bleibt.
+        v.hinweise = [h for h in v.hinweise if "Reverse-Charge" in h]
+    if b.art == "eingang":
+        v.soll = k.konto
+    else:
+        v.haben = k.konto
+    if k.bu in STEUERSCHLUESSEL:
+        v.bu = k.bu
+    v.begruendung = f"KI-Vorschlag: {k.begruendung}" if k.begruendung else "KI-Vorschlag."
+    v.sicherheit = max(10, min(k.sicherheit, 85))  # bleibt unter „gelernt“
 
 
 # ---------- Buchungszeilen ----------

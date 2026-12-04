@@ -5,10 +5,12 @@ import io
 import os
 import re
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -20,6 +22,7 @@ from . import opos
 from . import ustva
 from .auslesen import BILD_ENDUNGEN, rechnung_auslesen, text_aus_datei
 from .db import db_pfad, verbinden
+from . import ki
 from .skr04 import KONTEN, STEUERSCHLUESSEL, konto_name
 
 HIER = Path(__file__).parent
@@ -30,6 +33,7 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
     app = FastAPI(title="HKA Tax")
     con = verbinden(Path(db_datei) if db_datei else None)
     beleg_ordner = (Path(db_datei) if db_datei and str(db_datei) != ":memory:" else db_pfad()).parent / "belege"
+    daten_ordner = beleg_ordner.parent
 
     app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
     tpl = Jinja2Templates(directory=HIER / "templates")
@@ -41,6 +45,7 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         ctx.setdefault("meldung", request.query_params.get("meldung", ""))
         ctx.setdefault("fehler", request.query_params.get("fehler", ""))
         ctx["offen_anzahl"] = bh.kennzahlen(con)["offen"]
+        ctx.setdefault("ki_einst", ki.laden(daten_ordner))
         return tpl.TemplateResponse(request, name, ctx)
 
     def weiter(url: str, **params) -> RedirectResponse:
@@ -102,17 +107,37 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         pfad = beleg_ordner / Path(name).name
         return pfad.name if pfad.is_file() else None
 
-    def auslesen(name: str):
+    def firma(einst: ki.Einstellungen) -> str:
+        return einst.firma or os.environ.get("HKA_TAX_FIRMA", "")
+
+    def auslesen(name: str, bekannte: list[str] | None = None):
+        """Liest einen Beleg: mit KI, falls eingeschaltet, sonst (oder bei Fehlern) regelbasiert.
+        Gibt (Erkannt, Hinweise, KiVorschlag oder None) zurück."""
+        bekannte = bh.bekannte_partner(con) if bekannte is None else bekannte
+        einst = ki.laden(daten_ordner)
+        ki_hinweis = ""
+        if einst.fuer_belege or ki.gespeichertes_ergebnis(beleg_ordner / name):
+            try:
+                roh = ki.beleg_lesen(einst, daten_ordner, beleg_ordner / name, bekannte)
+                e, vorschlag = ki.zu_erkannt(roh)
+                return e, list(e.hinweise), vorschlag
+            except ki.KiFehler as err:
+                ki_hinweis = f"KI-Auslesen nicht möglich ({err}). Regelbasiert ausgelesen."
         text, hinweis = text_aus_datei(beleg_ordner / name)
-        e = rechnung_auslesen(text, bh.bekannte_partner(con), os.environ.get("HKA_TAX_FIRMA", ""))
-        hinweise = ([hinweis] if hinweis else []) + e.hinweise
+        e = rechnung_auslesen(text, bekannte, firma(einst))
+        hinweise = ([ki_hinweis] if ki_hinweis else []) + ([hinweis] if hinweis else []) + e.hinweise
         if text and e.leer:
             hinweise.insert(0, "Aus dieser Datei konnten keine Rechnungsdaten erkannt werden.")
-        return e, hinweise
+        return e, hinweise, None
 
-    def werte_aus(e) -> dict:
+    def ki_vorschlag_fuer(datei: str | None):
+        """Gespeicherter KI-Kontovorschlag zu einer Belegdatei (kostet nichts, kein neuer Aufruf)."""
+        roh = ki.gespeichertes_ergebnis(beleg_ordner / datei) if datei else None
+        return ki.zu_erkannt(roh)[1] if roh else None
+
+    def werte_aus(e, vorschlag=None) -> dict:
         return dict(
-            art="eingang", datum=e.datum or date.today().isoformat(), belegnr=e.belegnr, partner=e.partner,
+            art=vorschlag.art if vorschlag else "eingang", datum=e.datum or date.today().isoformat(), belegnr=e.belegnr, partner=e.partner,
             beschreibung=e.beschreibung, betrag=bh.euro(e.brutto_cent).replace(" €", "") if e.brutto_cent else "",
             zahlungsart=e.zahlungsart or "offen",
             steuersatz="" if e.steuersatz is None else str(e.steuersatz),
@@ -130,23 +155,27 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         dateien = [d for d in dateien if d.filename]
         if not dateien:
             return weiter("/belege/neu", fehler="Bitte eine Datei auswählen.")
-        fertig, nachtragen, fehler = 0, [], []
+        fertig, nachtragen, fehler, namen = 0, [], [], []
         for d in dateien:
             try:
-                name = await datei_ablegen(d)
+                namen.append(await datei_ablegen(d))
             except bh.Fehler as e:
                 fehler.append(str(e))
-                continue
-            e, hinweise = auslesen(name)
+        # Auslesen parallel (bei KI spart das Wartezeit), außerhalb des Server-Threads.
+        bekannte = bh.bekannte_partner(con)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            ergebnisse = await run_in_threadpool(lambda: list(pool.map(lambda n: auslesen(n, bekannte), namen)))
+        for name, (e, hinweise, vorschlag) in zip(namen, ergebnisse):
             if not (e.datum and e.partner and e.brutto_cent and e.brutto_cent > 0):
                 nachtragen.append(name)
                 continue
             try:
                 bh.beleg_anlegen(con, bh.BelegEingabe(
-                    e.belegnr, e.datum, "eingang", e.partner, e.beschreibung, e.brutto_cent,
-                    e.zahlungsart or "offen", name, e.steuersatz,
-                    ["Automatisch vom Beleg gelesen. Bitte kurz mit dem Beleg vergleichen."]
-                    + [h for h in hinweise if "Briefkopf" not in h]))
+                    e.belegnr, e.datum, vorschlag.art if vorschlag else "eingang", e.partner, e.beschreibung,
+                    e.brutto_cent, e.zahlungsart or "offen", name, e.steuersatz,
+                    [("Mit KI (Claude) gelesen." if vorschlag else "Automatisch vom Beleg gelesen.")
+                     + " Bitte kurz mit dem Beleg vergleichen."]
+                    + [h for h in hinweise if "Briefkopf" not in h], vorschlag))
                 fertig += 1
             except bh.Fehler:
                 nachtragen.append(name)
@@ -164,9 +193,10 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         if not offen:
             return weiter("/pruefen")
         name, rest = offen[0], offen[1:]
-        e, hinweise = auslesen(name)
-        werte = werte_aus(e)
-        hinweise.insert(0, "Nicht alles konnte gelesen werden. Bitte die leeren Felder ergänzen."
+        e, hinweise, vorschlag = auslesen(name)
+        werte = werte_aus(e, vorschlag)
+        hinweise.insert(0, ("Mit KI (Claude) gelesen, aber nicht alles war erkennbar. " if vorschlag else
+                            "Nicht alles konnte gelesen werden. ") + "Bitte die leeren Felder ergänzen."
                         + (f" Danach folgen noch {len(rest)} weitere(r) Beleg(e)." if rest else ""))
         return seite(request, "beleg_neu.html", heute=werte["datum"], werte=werte, aktiv="beleg",
                      datei_name=name, ist_pdf=ist_pdf(name), erkannt=e, auslese_hinweise=hinweise,
@@ -197,7 +227,7 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
                 gespeichert = await datei_ablegen(datei)
             satz = int(steuersatz) if steuersatz.strip().isdigit() else None
             bh.beleg_anlegen(con, bh.BelegEingabe(belegnr, datum, art, partner, beschreibung, cent,
-                                                  zahlungsart, gespeichert, satz))
+                                                  zahlungsart, gespeichert, satz, ki=ki_vorschlag_fuer(gespeichert)))
         except bh.Fehler as e:
             return seite(request, "beleg_neu.html", heute=datum, werte=werte, fehler=str(e), aktiv="beleg",
                          datei_name=schon_da, ist_pdf=ist_pdf(schon_da), von_hand=not schon_da, weitere=weitere)
@@ -235,7 +265,7 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
             satz = int(steuersatz) if steuersatz.strip().isdigit() else None
             bh.beleg_aendern(con, beleg_id, bh.BelegEingabe(
                 belegnr, datum, art, partner, beschreibung, bh.parse_betrag(betrag), zahlungsart,
-                alt["datei"], satz))
+                alt["datei"], satz, ki=ki_vorschlag_fuer(alt["datei"])))
         except bh.Fehler as e:
             datei = con.execute("SELECT datei FROM belege WHERE id=?", (beleg_id,)).fetchone()
             datei = datei[0] if datei else None
@@ -310,7 +340,9 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         monat = bank.vormonat() if zeitraum == "vormonat" else (zeitraum if re.fullmatch(r"\d{4}-\d{2}", zeitraum) else None)
         try:
             umsaetze = bank.lies_datei(datei.filename or "", daten)
-            erg = bank.importieren(con, umsaetze, monat)
+            einst = ki.laden(daten_ordner)
+            helfer = (lambda us, ps: ki.bank_zuordnen(einst, daten_ordner, us, ps)) if einst.fuer_bank else None
+            erg = await run_in_threadpool(bank.importieren, con, umsaetze, monat, helfer)
         except bh.Fehler as e:
             con.rollback()
             return weiter("/bank", fehler=str(e))
@@ -323,6 +355,11 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
             teile.append(f"{erg.doppelt} schon früher importiert")
         if erg.ausserhalb:
             teile.append(f"{erg.ausserhalb} außerhalb des Zeitraums übersprungen")
+        if erg.ki_zugeordnet or erg.ki_konten:
+            teile.append(f"die KI hat {erg.ki_zugeordnet} weitere Zahlung(en) zugeordnet und "
+                         f"{erg.ki_konten} Konto-Vorschläge gemacht")
+        if erg.ki_fehler:
+            teile.append(f"KI-Hilfe nicht verfügbar: {erg.ki_fehler}")
         ziel = "/pruefen" if erg.neu - erg.bereits_erfasst > 0 else "/bank"
         return weiter(ziel, meldung=", ".join(teile) + ".")
 
@@ -390,6 +427,37 @@ def create_app(db_datei: Path | str | None = None) -> FastAPI:
         return seite(request, "ustva.html", va=ustva.berechnen(con, zr), zr=zr, aktiv="ustva",
                      jahre=list(range(heute.year - 3, heute.year + 1)), MONATE=ustva.MONATE,
                      QUARTALE=ustva.QUARTALE, **({"fehler": fehler} if fehler else {}))
+
+    # ---------- Einstellungen (KI) ----------
+    @app.get("/einstellungen", response_class=HTMLResponse)
+    def einstellungen(request: Request):
+        return seite(request, "einstellungen.html", aktiv="einstellungen", e=ki.laden(daten_ordner),
+                     MODELLE=ki.MODELLE)
+
+    @app.post("/einstellungen")
+    def einstellungen_speichern(
+        api_key: str = Form(""), modell: str = Form(ki.STANDARD_MODELL), belege: str = Form(""),
+        bank_ki: str = Form(""), firma_name: str = Form(""), aktion: str = Form("speichern"),
+    ):
+        e = ki.laden(daten_ordner)
+        if aktion == "loeschen":
+            e.api_key = ""
+            ki.speichern(daten_ordner, e)
+            return weiter("/einstellungen", meldung="API-Schlüssel gelöscht. Belege werden wieder nur lokal gelesen.")
+        neu = api_key.strip()
+        if neu and not re.fullmatch(r"[A-Za-z0-9_\-]{20,300}", neu):
+            return weiter("/einstellungen", fehler="Das sieht nicht wie ein API-Schlüssel aus (beginnt mit „sk-ant-“).")
+        if neu:
+            e.api_key = neu
+        e.modell = modell if modell in ki.MODELLE else ki.STANDARD_MODELL
+        e.belege, e.bank, e.firma = bool(belege), bool(bank_ki), firma_name.strip()[:120]
+        ki.speichern(daten_ordner, e)
+        if aktion == "testen":
+            try:
+                return weiter("/einstellungen", meldung=ki.verbindung_testen(e))
+            except ki.KiFehler as err:
+                return weiter("/einstellungen", fehler=str(err))
+        return weiter("/einstellungen", meldung="Einstellungen gespeichert.")
 
     # ---------- Offene Posten ----------
     @app.get("/opos", response_class=HTMLResponse)
